@@ -44,18 +44,20 @@ public class Cross_Reference_Table extends TableSQL {
         StringBuffer lBuffer = new StringBuffer();
         //Parse the XML
         NodeList lIds = biosampleRootElement.getElementsByTagName("Id");
-        boolean lFoundSampleData=false;
-        for(int i=0;i<=lIds.getLength();i++) {
+        // One row per <Id>, so every cross reference is kept rather than only
+        // the last one.
+        for(int i=0;i<lIds.getLength();i++) {
             Element lElement = (Element)lIds.item(i);
             if(lElement != null) {
-                lFoundSampleData = myRow.pullAttribute("source",lElement,"db")
-                        || lFoundSampleData;
+                myRow.removeItem("source");
+                myRow.removeItem("source_id");
+                boolean lFoundSampleData = myRow.pullAttribute("source",lElement,"db");
                 lFoundSampleData = myRow.pullValue("source_id", lElement)
                         || lFoundSampleData;
+                if(lFoundSampleData) {
+                    lBuffer.append(toInsertReturningString());
+                }
             }
-        }
-        if(lFoundSampleData) {
-            lBuffer.append(toInsertReturningString());
         }
         return lBuffer;
     }

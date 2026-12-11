@@ -1,7 +1,9 @@
 package biosampleparser;
 
 import java.util.Arrays;
-import java.util.List;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  *
@@ -10,11 +12,12 @@ import java.util.List;
 public class Check_Host {
 
     // The following is a list of strings determined to represent a 
-    // human host.  There may be others.
-    private static List<String> myHumanList
-            = Arrays.asList("Homo sapiens",
+    // human host.  There may be others.  Matching ignores case, surrounding
+    // whitespace and surrounding double quotes.
+    private static final Set<String> myHumanSet = new HashSet<String>();
+    static {
+        for(String lHost : Arrays.asList("Homo sapiens",
                             "human",
-                            "Human",
                             "Hospitalized patient",
                             "Non-hospitalized person",
                             "healthy un-inoculated individuals",
@@ -23,16 +26,13 @@ public class Check_Host {
                             "Human gut metagenome",
                             "homo sapiens, soil",
                             "Healthy Human Human infant",
-                            "Human, male, child",
                             "Homo sapiens (phaeohyphomycosis of the brain)",
                             "Human-Oral",
                             "Human sapiens",
-                            "homo sapiens",
                             "Human milk metagenome",
                             "Environment (human-associated)",
                             "human anorexic",
                             "human (infant)",
-                            "Homo Sapiens",
                             "Human Healthy Control",
                             "Homo sapiens sapiens",
                             "Human blood, renal transplant",
@@ -51,13 +51,24 @@ public class Check_Host {
                             "Human Endothelial Cells",
                             "human obese",
                             "Homo sapiens, freshwater",
-                            "\"Homo sapiens\"",
                             "SMC_human",
-                            "Homo sapiens, infants",
-                            "human-oral");
-    
+                            "Homo sapiens, infants")) {
+            myHumanSet.add(normalize(lHost));
+        }
+    }
+
+    private static String normalize(String host) {
+        String lHost = host.trim();
+        if(lHost.length() >= 2 && lHost.startsWith("\"") && lHost.endsWith("\"")) {
+            lHost = lHost.substring(1, lHost.length()-1).trim();
+        }
+        return lHost.toLowerCase(Locale.ROOT);
+    }
+
     public static boolean isHuman(String specificHost) {
-        
-        return myHumanList.contains(specificHost);
+        if(specificHost == null) {
+            return false;
+        }
+        return myHumanSet.contains(normalize(specificHost));
     }
 }

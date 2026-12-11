@@ -40,11 +40,16 @@ public class Project_Publication_Table extends TableSQL {
         
         Element lArchiveElement =  
                 (Element)bioProjectElement.getElementsByTagName("ArchiveID").item(0);
-        myRow.pullAttributeWithPrefix("project_id",
-                                      lArchiveElement,"id",
-                                      "BioProject");
+        if(!myRow.pullAttributeWithPrefix("project_id",
+                                          lArchiveElement,"id",
+                                          "BioProject")) {
+            return lBuffer;
+        }
         Element lProjectDescriptionElement =  
                 (Element)bioProjectElement.getElementsByTagName("ProjectDescr").item(0);
+        if(lProjectDescriptionElement == null) {
+            return lBuffer;
+        }
         NodeList lPublicationList =  
                 lProjectDescriptionElement.getElementsByTagName("Publication");
         for(int i=0;i<lPublicationList.getLength();i++) {

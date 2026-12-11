@@ -16,7 +16,7 @@ Hardware requirements
 Software requirements
 ---------------------
 - Java (version 1.7.0_02)
-- Python (version 2.7.3)
+- Python (version 2.7.3; the scripts also run on Python 3) with the `requests` package
 - Shell (bash)
 - Awk (version 3.1.8)
 - JavaScript
@@ -102,7 +102,9 @@ A. Hardware Requirements
 This software was tested on a Xeon X5550 @2.67 GHz.  It requires at least 24 GB of Disk Space for the NCBI data and 10 GB for the postgresql database.
 
 B. Pre-requisite Postgresql
-Postgresql database needs to be installed and database needs to be created prior to running the install.py script. The username, password, server, and databasename will be needed to run the installation script. The user should be a superuser on Postgres. This can be done by running the SQL "ALTER USER <username> superuser;".
+Postgresql database needs to be installed and database needs to be created prior to running the install.py script. The username, password, server, and databasename will be needed to run the installation script. The user needs permission to create tables in the database; superuser rights are not required, because the BioProject/BioSample mapping is now streamed from the client rather than read from a file on the database server.
+
+The bundled JDBC driver (postgresql-9.1-902) predates SCRAM password authentication, which is the default from PostgreSQL 14 onwards. On newer servers either store the user's password as MD5 (`SET password_encryption = 'md5'; ALTER USER <username> PASSWORD '...';` and use `md5` in `pg_hba.conf`) or replace the jar with a current PostgreSQL JDBC driver.
 
 C. install.py
 Run python install.py: It creates a config.properties file, builds the JAVA code, and moves the resulting class files into a biosampleparser sub-directory. Please answer the questions with results that correspond to your environment.  Note that directories entered should contain absolute paths.  The script will attempt to make directories if they are missing, but the parent directory must exist.  This is a sample run
@@ -132,8 +134,8 @@ Run python install.py: It creates a config.properties file, builds the JAVA code
 	Please enter username of the database:username
 	You entered username.
 	Is this correct? (Y or N)y
-	Please enter the username's password:password
-	You entered password.
+	Please enter the username's password:          (input is not shown)
+	You entered ********.
 	Is this correct? (Y or N)y
 	Cleaning scripts syntax
 	dos2unix: converting file BuildJava.sh to Unix format ...
@@ -188,10 +190,12 @@ While one is provided for demonstration purposes, we suggest that users request
 an API from Google using the instructions at https://developers.google.com/maps/documentation/javascript/get-api-key
 
 Once you have acquired a key, please edit the following line in geodata.html in the views folder,
-replacing the demonstration key with your own.
+replacing the demonstration key with your own. Whichever key you use, restrict it in the
+Google Cloud console to your LabKey server's address (HTTP referrer restriction) and to the
+Maps JavaScript API, so that others cannot use it and bill usage to the key's owner.
 
 ```
-    <script type="text/javascript" src="http://maps.google.com/maps/api/js?key=AIzaSyDlqXBOxdhMqsx1t3pSydTLKQ3Cmg6sEgM"></script>
+    <script type="text/javascript" src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDlqXBOxdhMqsx1t3pSydTLKQ3Cmg6sEgM"></script>
 ```
 
 ©2015 The MITRE Corporation. ALL RIGHTS RESERVED. Approved for Public Release; Distribution Unlimited. Case Number 15-0792.

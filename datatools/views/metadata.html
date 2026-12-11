@@ -193,7 +193,7 @@
       }
 
       function onError(errorInfo) {
-        jsDiv.innerHTML = errorInfo.exception;
+        d3.select(LABKEY.ExtAdapter.get("plot").dom).text(errorInfo.exception);
       }
 
       function onRefresh() {
