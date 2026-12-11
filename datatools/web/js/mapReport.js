@@ -36,7 +36,7 @@ function onSuccess(results) {
         });
 
         function addPoints() {
-            var gl = GraphicsLayer();
+            var gl = new GraphicsLayer();
 
             var counts = results.rows.map(function(row) {
                 return row.Count.value;
@@ -45,11 +45,15 @@ function onSuccess(results) {
             var maxCount = Math.max.apply(Math, counts);
 
             scale = d3.scale.linear().domain([minCount, maxCount]).range([5, 25]);
-            strain = d3.scale.ordinal().domain(["A", "B"]).range(["red", "blue"]);
+            // One color per strain actually present in the results.
+            var strainNames = d3.set(results.rows.map(function(row) {
+                return row.Strain.value;
+            })).values();
+            strain = d3.scale.category10().domain(strainNames);
 
-            results.rows.map(function(row) {
-                lat = row.Latitude.value;
-                lon = row.Longitude.value;
+            results.rows.forEach(function(row) {
+                var lat = row.Latitude.value;
+                var lon = row.Longitude.value;
 
                 var p = new Point(lon, lat);
                 var s = new SimpleMarkerSymbol();
@@ -62,9 +66,8 @@ function onSuccess(results) {
 
                 var g = new Graphic(p, s);
                 gl.add(g);
-
-                map.addLayer(gl);
-            })
+            });
+            map.addLayer(gl);
 
             createLegend();
         }
@@ -83,7 +86,7 @@ function onSuccess(results) {
 
             array.forEach(strain.domain(), function(domainVal) {
                 // Returns the extent of values in the input domain [x0, x1] for the corresponding value in the output range y
-                color = strain(domainVal);
+                var color = strain(domainVal);
 
                 data = {
                     label: domainVal,
@@ -97,5 +100,5 @@ function onSuccess(results) {
 }
 
 function onError(errorInfo) {
-    plotDiv.innerHTML = errorInfo.exception;
+    plotDiv.text(errorInfo.exception);
 }

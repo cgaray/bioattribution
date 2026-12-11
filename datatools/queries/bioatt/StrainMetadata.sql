@@ -1,19 +1,21 @@
 SELECT
-	sample.ncbi_sample_id AS "NCBI Accession",
+	sample.accession_id AS "NCBI Accession",
 	sample.isolate,
 	sample.isolation_source AS "Isolation Source",
-	sample.computed_strain AS "Strain",
+	sample.computed_strain_name AS "Strain",
 	sample.computed_serovar AS "Serovar",
-	sample.collection_year,
-	organism.organism_name,
-	owner.institution AS "Submitting Institution",
+	collection.collection_year,
+	sample.organism AS organism_name,
+	sample_owner.institution AS "Submitting Institution",
 	sample.sra AS "SRA",
-	sample.location,
+	collection.geo_loc_name AS location,
 	project.project_title
 FROM 
 	sample
-	LEFT OUTER JOIN sample_owner ON (sample.sample_id = sample_owner.sample_id)
-	LEFT OUTER JOIN owner ON (sample_owner.owner_id = owner.owner_id)
-	LEFT OUTER JOIN organism ON (sample.organism_id = organism.organism_id)
-	LEFT OUTER JOIN sample_project ON (sample.sample_id = sample_project.sample_id) 
-	LEFT OUTER JOIN project ON (sample_project.project_id = project.project_id)
+	-- owner has one row per contact; take one institution per sample so samples are not repeated
+	LEFT OUTER JOIN (SELECT owner.sample_id, MIN(owner.institution) AS institution
+	                 FROM owner GROUP BY owner.sample_id) sample_owner
+		ON (sample.sample_id = sample_owner.sample_id)
+	LEFT OUTER JOIN collection ON (sample.sample_id = collection.sample_id)
+	LEFT OUTER JOIN project_sample ON (sample.sample_id = project_sample.sample_id)
+	LEFT OUTER JOIN project ON (project_sample.project_id = project.project_id)
