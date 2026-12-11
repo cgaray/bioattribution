@@ -226,14 +226,14 @@ function onRefresh() {
 function onFailure(errorInfo, options, responseObj)
 {
     if (errorInfo && errorInfo.exception) {
-        jsDiv.innerHTML = "Failure: " + errorInfo.exception;
+        jsDiv.text("Failure: " + errorInfo.exception);
     } else {
-        jsDiv.innerHTML = "Failure: " + responseObj.statusText;
+        jsDiv.text("Failure: " + responseObj.statusText);
     }
 }
 
 function onError(errorInfo) {
-    jsDiv.innerHTML = errorInfo.exception;
+    jsDiv.text(errorInfo.exception);
 }
 
 function generatePlot(data) {

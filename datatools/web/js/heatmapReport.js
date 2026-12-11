@@ -214,7 +214,7 @@ function onRefresh() {
 }
 
 function onError(errorInfo) {
-    jsDiv.innerHTML = errorInfo.exception;
+    jsDiv.text(errorInfo.exception);
 }
 
 function generatePlot(data) {

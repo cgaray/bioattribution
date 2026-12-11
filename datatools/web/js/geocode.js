@@ -13,11 +13,13 @@ function onSuccess(results) {
   var _cache = {};
   var _boundingBox;
 
-  // Initial coordinates for map
-  var _lat = -97;
-  var _lon = 38;
+  // Initial map center (longitude, latitude)
+  var _lon = -97;
+  var _lat = 38;
 
   var featureVector = new ol.layer.Vector();
+  // Number of geocoding requests still waiting for a reply
+  var _pendingLookups = 0;
   // Cluster points by coordinates
   var _locationClusters = {};
   var _locationIdx = 0;
@@ -36,17 +38,20 @@ function onSuccess(results) {
 
   map = new ol.Map({
     target: 'map',
-    layers: [vector],
-    target: 'map',
+    layers: [featureVector],
     view: new ol.View2D({
-      center: ol.proj.transform([_lat, _lon], 'EPSG:4326', 'EPSG:3857'),
+      center: ol.proj.transform([_lon, _lat], 'EPSG:4326', 'EPSG:3857'),
       zoom: 4
     })
   });
 
-  // Parse results, mapping addresses into queres of the geocoding service
-  results.rows.map(processLocation);
-  mapLocations();
+  // Parse results, mapping addresses into queries of the geocoding service.
+  // Uncached addresses are looked up asynchronously, so the map is drawn
+  // once the last lookup has finished.
+  results.rows.forEach(processLocation);
+  if (_pendingLookups === 0) {
+    mapLocations();
+  }
 
   function processLocation(location) {
     if (location.Address) {
@@ -61,8 +66,9 @@ function onSuccess(results) {
     if (geoCode) {
       clusterLocation(geoCode);
     } else {
+      _pendingLookups += 1;
       $.ajax({
-        url: 'http://nominatim.openstreetmap.org/search',
+        url: 'https://nominatim.openstreetmap.org/search',
         type: 'GET',
         dataType: 'jsonp',
         jsonp: false,
@@ -81,12 +87,21 @@ function onSuccess(results) {
             addGeocode(address, coords);
           }
           clusterLocation(coords);
+        },
+        complete: function() {
+          _pendingLookups -= 1;
+          if (_pendingLookups === 0) {
+            mapLocations();
+          }
         }
       });
     }
   };
 
   function clusterLocation(geoCode) {
+    if (!geoCode) {
+      return;
+    }
     if (!_locationClusters[geoCode]) {
       _locationClusters[geoCode] = 1;
     } else {
@@ -111,12 +126,13 @@ function onSuccess(results) {
 
     var parser = new ol.parser.GeoJSON();
 
-    vector.addFeatures(parser, _locationFeatures);
+    featureVector.addFeatures(parser, _locationFeatures);
   }
 
   function addFeature(geoCode, size) {
     if (geoCode) {
-      var pos = ol.proj.transform([geoCode.split(',')[1], geoCode.split(',')[0]], 'EPSG:4326', 'EPSG:3857');
+      var latLon = geoCode.split(',');
+      var pos = ol.proj.transform([parseFloat(latLon[1]), parseFloat(latLon[0])], 'EPSG:4326', 'EPSG:3857');
       var feature = {
         type: 'Feature',
         geometry: {
@@ -133,5 +149,5 @@ function onSuccess(results) {
 }
 
 function onError(errorInfo) {
-  plotDiv.innerHTML = errorInfo.exception;
+  plotDiv.text(errorInfo.exception);
 }
