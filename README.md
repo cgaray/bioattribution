@@ -16,7 +16,7 @@ Hardware requirements
 Software requirements
 ---------------------
 - Java (version 1.7.0_02)
-- Python (version 2.7.3)
+- Python (version 2.7.3; the scripts also run on Python 3) with the `requests` package
 - Shell (bash)
 - Awk (version 3.1.8)
 - JavaScript
@@ -132,8 +132,8 @@ Run python install.py: It creates a config.properties file, builds the JAVA code
 	Please enter username of the database:username
 	You entered username.
 	Is this correct? (Y or N)y
-	Please enter the username's password:password
-	You entered password.
+	Please enter the username's password:          (input is not shown)
+	You entered ********.
 	Is this correct? (Y or N)y
 	Cleaning scripts syntax
 	dos2unix: converting file BuildJava.sh to Unix format ...
