@@ -33,13 +33,26 @@ public class TableRow {
      * @return       A string with the proper escape charcters applied.
      */
     private String escapeValue(String value) {
+        // Values are written as E'...' literals, where only backslashes and
+        // single quotes need escaping.  This is correct whatever the server's
+        // standard_conforming_strings setting is.  NUL cannot be stored in
+        // PostgreSQL text, so it is dropped.
         String lEscapedItem = value;
         if(lEscapedItem != null) {
+             lEscapedItem=lEscapedItem.replace("\u0000","");
              lEscapedItem=lEscapedItem.replace("\\","\\\\");
-             lEscapedItem=lEscapedItem.replace("\"","\\\"");
              lEscapedItem=lEscapedItem.replace("'","''");
         }
         return lEscapedItem;
+    }
+
+    /**
+     * removeItem. Removes any value associated with columnName so the column
+     * is written as DEFAULT.
+     * @param columnName  The name of the column
+     */
+    public void removeItem(String columnName) {
+        myRowMapping.remove(columnName);
     }
 
     /**
@@ -114,7 +127,7 @@ public class TableRow {
                         // This is a variable, so don't specify single quotes
                         lBuffer.append(lColumnValue.substring(3));
                     }else {
-                        lBuffer.append("'");
+                        lBuffer.append("E'");
                         lBuffer.append(escapeValue(lColumn.validValue(lColumnValue)));
                         lBuffer.append("'");
                     }
@@ -132,7 +145,7 @@ public class TableRow {
                     // This is a variable, so don't specify single quotes
                     lBuffer.append(lColumnValue.substring(3));
                 }else {
-                    lBuffer.append("'");
+                    lBuffer.append("E'");
                     lBuffer.append(escapeValue(lColumn.validValue(lColumnValue)));
                     lBuffer.append("'");
                 }
@@ -164,10 +177,13 @@ public class TableRow {
                                   Element element, String attributeName) {
         boolean lFoundAttribute = false;
         if(element != null) {
-            String lValue = element.getAttribute(attributeName);
-            if(lValue != null) {
-                setItem(columnName,lValue);
-                lFoundAttribute = true;
+            // getAttribute returns "" (never null) for a missing attribute.
+            if(element.hasAttribute(attributeName)) {
+                String lValue = element.getAttribute(attributeName);
+                if(!"".equals(lValue)) {
+                    setItem(columnName,lValue);
+                    lFoundAttribute = true;
+                }
             }
         }
         return lFoundAttribute;
@@ -191,10 +207,12 @@ public class TableRow {
                                            String prefix) {
         boolean lFoundAttribute = false;
         if(element != null) {
-            String lValue = element.getAttribute(attributeName);
-            if(lValue != null && prefix != null) {
-                setItem(columnName,prefix+lValue);
-                lFoundAttribute = true;
+            if(prefix != null && element.hasAttribute(attributeName)) {
+                String lValue = element.getAttribute(attributeName);
+                if(!"".equals(lValue)) {
+                    setItem(columnName,prefix+lValue);
+                    lFoundAttribute = true;
+                }
             }
         }
         return lFoundAttribute;
@@ -210,6 +228,17 @@ public class TableRow {
      * @param attributeNode  The XML node which may contain the value.
      * @return Whether a valid value was found within the attributeNode.
      */
+    /**
+     * textOf. Returns the text of the first child of node, or null if the
+     * node is missing or empty.
+     */
+    public static String textOf(Element node) {
+        if(node == null || node.getFirstChild() == null) {
+            return null;
+        }
+        return node.getFirstChild().getNodeValue();
+    }
+
     public boolean pullValue(String columnName,Element attributeNode){
         boolean lFoundSampleData = false;
         if(attributeNode != null) {

@@ -46,12 +46,16 @@ public class Project_Table extends TableSQL {
         
         Element lArchiveElement =  
                 (Element)bioProjectElement.getElementsByTagName("ArchiveID").item(0);
-        myRow.pullAttributeWithPrefix("project_id",
-                                      lArchiveElement,"id",
-                                      "BioProject");
+        if(!myRow.pullAttributeWithPrefix("project_id",
+                                          lArchiveElement,"id",
+                                          "BioProject")) {
+            // project_id is the key; a record without one cannot be stored.
+            return new StringBuffer();
+        }
         myRow.pullAttribute("ncbiproject_id",lArchiveElement,"id");
         Element lProjectDescriptionElement =  
                 (Element)bioProjectElement.getElementsByTagName("ProjectDescr").item(0);
+        if(lProjectDescriptionElement != null) {
         Element lNameElement = 
                 (Element)lProjectDescriptionElement.getElementsByTagName("Name").item(0);
         myRow.pullValue("project_name", lNameElement);
@@ -66,8 +70,10 @@ public class Project_Table extends TableSQL {
         Element lReleaseDate=
                 (Element)lProjectDescriptionElement.getElementsByTagName("ProjectReleaseDate").item(0);
         myRow.pullValue("release_date",lReleaseDate);
+        }
         Element lProjectTypeElement =  
                 (Element)bioProjectElement.getElementsByTagName("ProjectType").item(0);
+        if(lProjectTypeElement != null) {
         Element lTargetElement=
                 (Element)lProjectTypeElement.getElementsByTagName("Target").item(0);
         myRow.pullAttribute("target_capture",lTargetElement,"capture");
@@ -92,6 +98,7 @@ public class Project_Table extends TableSQL {
         Element lMethodElement=
                 (Element)lProjectTypeElement.getElementsByTagName("Method").item(0);
         myRow.pullAttribute("method_type", lMethodElement, "method_type");
+        }
                 
         return toInsertReturningString();
     }

@@ -54,7 +54,7 @@ public class Human_Host_Table extends TableSQL {
         String lDiet = null;
         String lSubjectID = null;
         
-        for(int i=0;i<=lAttributes.getLength();i++) {
+        for(int i=0;i<lAttributes.getLength();i++) {
 
             Element lAttributeNode = (Element)lAttributes.item(i);
             if(lAttributeNode != null) {
@@ -62,16 +62,18 @@ public class Human_Host_Table extends TableSQL {
                 String lHarmonizedNodeName = lAttributeNode.getAttribute("harmonized_name");
  
                 if("host".equals(lHarmonizedNodeName)) {
-                    String lSpecificHost=lAttributeNode.getFirstChild().getNodeValue();
-                    if(Check_Host.isHuman(lSpecificHost)) {
+                    String lSpecificHost=TableRow.textOf(lAttributeNode);
+                    if(lSpecificHost != null && Check_Host.isHuman(lSpecificHost)) {
                         lFoundHuman=true;
                         lHost=lSpecificHost;
                     }
                 }
                 if("sex".equals(lHarmonizedNodeName) || 
                    "host_sex".equals(lHarmonizedNodeName)) {
-                    lGender=lAttributeNode.getFirstChild().getNodeValue();
-                    if("FEMALE".equalsIgnoreCase(lGender)) {
+                    lGender=TableRow.textOf(lAttributeNode);
+                    if(lGender == null) {
+                        // leave unset
+                    } else if("FEMALE".equalsIgnoreCase(lGender)) {
                         lGender="F";
                     } else if("MALE".equalsIgnoreCase(lGender)) {
                         lGender="M";
@@ -80,13 +82,13 @@ public class Human_Host_Table extends TableSQL {
                     }
                 }
                 if("diet".equals(lHarmonizedNodeName)) {
-                    lDiet=lAttributeNode.getFirstChild().getNodeValue();
+                    lDiet=TableRow.textOf(lAttributeNode);
                 }
                 if("race".equals(lHarmonizedNodeName)) {
-                    lRace=lAttributeNode.getFirstChild().getNodeValue();
+                    lRace=TableRow.textOf(lAttributeNode);
                 }
                 if("host_subject_id".equals(lHarmonizedNodeName)) {
-                    lSubjectID=lAttributeNode.getFirstChild().getNodeValue();
+                    lSubjectID=TableRow.textOf(lAttributeNode);
                 }
             }
         }

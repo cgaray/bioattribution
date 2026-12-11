@@ -47,7 +47,7 @@ public class Non_Human_Host_Table extends TableSQL {
 
         boolean lFoundNonHuman=false;
         String lHost=null;
-        for(int i=0;i<=lAttributes.getLength();i++) {
+        for(int i=0;i<lAttributes.getLength();i++) {
 
             Element lAttributeNode = (Element)lAttributes.item(i);
             if(lAttributeNode != null) {
@@ -55,8 +55,8 @@ public class Non_Human_Host_Table extends TableSQL {
                 String lHarmonizedNodeName = lAttributeNode.getAttribute("harmonized_name");
  
                 if("host".equals(lHarmonizedNodeName)) {
-                    String lSpecificHost=lAttributeNode.getFirstChild().getNodeValue();
-                    if(!Check_Host.isHuman(lSpecificHost)) {
+                    String lSpecificHost=TableRow.textOf(lAttributeNode);
+                    if(lSpecificHost != null && !Check_Host.isHuman(lSpecificHost)) {
                         lFoundNonHuman=true;
                         lHost=lSpecificHost;
                     }
