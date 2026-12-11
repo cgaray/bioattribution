@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BioSampleSet>
+<BioSample access="public" submission_date="2017-01-01T00:00:00.000" id="1101" accession="SAMN01101">
+  <Description>
+    <Title>Update sample one</Title>
+    <Organism taxonomy_id="1280" taxonomy_name="Staphylococcus aureus"/>
+  </Description>
+</BioSample>
+<BioSample access="public" submission_date="2017-01-02T00:00:00.000" id="1102" accession="SAMN01102">
+  <Description>
+    <Title>Update sample two</Title>
+    <Organism taxonomy_id="1280" taxonomy_name="Staphylococcus aureus"/>
+  </Description>
+</BioSample>
+<BioSample access="public" submission_date="2017-01-03T00:00:00.000" id="1103" accession="SAMN01103">
+  <Description>
+    <Title>Update sample three</Title>
+    <Organism taxonomy_id="1280" taxonomy_name="Staphylococcus aureus"/>
+  </Description>
+</BioSample>
+</BioSampleSet>

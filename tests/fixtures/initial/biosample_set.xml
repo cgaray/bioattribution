@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BioSampleSet>
+<BioSample access="public" publication_date="2014-03-10T00:00:00.000" last_update="2014-03-10T00:00:00.000" submission_date="2014-03-05T10:20:30.000" id="1001" accession="SAMN01001">
+  <Ids>
+    <Id db="BioSample" is_primary="1">SAMN01001</Id>
+    <Id db="SRA">SRS1001</Id>
+  </Ids>
+  <Description>
+    <Title>Isolate from O'Brien lab, run C:\data\run1</Title>
+    <Organism taxonomy_id="90371" taxonomy_name="Salmonella enterica subsp. enterica serovar Typhimurium"/>
+  </Description>
+  <Owner>
+    <Name abbreviation="CDC">Centers for Disease Control</Name>
+    <Contacts>
+      <Contact email="ann.obrien@example.org">
+        <Name><First>Ann</First><Last>O'Brien</Last></Name>
+      </Contact>
+    </Contacts>
+  </Owner>
+  <Attributes>
+    <Attribute attribute_name="strain" harmonized_name="strain">LT2 "lab" strain</Attribute>
+    <Attribute attribute_name="serovar" harmonized_name="serovar">Typhimurium</Attribute>
+    <Attribute attribute_name="isolation_source" harmonized_name="isolation_source">stool</Attribute>
+    <Attribute attribute_name="geo_loc_name" harmonized_name="geo_loc_name">USA: Boston</Attribute>
+    <Attribute attribute_name="collection_date" harmonized_name="collection_date">2014-03-01</Attribute>
+    <Attribute attribute_name="host" harmonized_name="host">Homo sapiens</Attribute>
+    <Attribute attribute_name="host_sex" harmonized_name="host_sex">female</Attribute>
+    <Attribute attribute_name="host_subject_id" harmonized_name="host_subject_id">P-17</Attribute>
+  </Attributes>
+</BioSample>
+<BioSample access="public" submission_date="2015-07-01T00:00:00.000" id="1002" accession="SAMN01002">
+  <Ids>
+    <Id db="BioSample" is_primary="1">SAMN01002</Id>
+  </Ids>
+  <Description>
+    <Title>Chicken carcass rinse</Title>
+    <Organism taxonomy_id="149539" taxonomy_name="Salmonella enterica subsp. enterica serovar Enteritidis str. P125109"/>
+  </Description>
+  <Attributes>
+    <Attribute attribute_name="host" harmonized_name="host">Gallus gallus</Attribute>
+    <Attribute attribute_name="geo_loc_name" harmonized_name="geo_loc_name">Canada</Attribute>
+    <Attribute attribute_name="collection_date" harmonized_name="collection_date">2015</Attribute>
+  </Attributes>
+</BioSample>
+<BioSample id="1003">
+  <Ids/>
+  <Description>
+    <Title/>
+  </Description>
+  <Attributes>
+    <Attribute attribute_name="strain" harmonized_name="strain"></Attribute>
+  </Attributes>
+</BioSample>
+<BioSample access="controlled" submission_date="2016-01-02T00:00:00.000" id="1004" accession="SAMN01004">
+  <Description>
+    <Title/>
+    <Organism taxonomy_id="562" taxonomy_name="Escherichia coli"/>
+  </Description>
+  <Owner>
+    <Name>Smith R&D Labs</Name>
+    <Contacts>
+      <Contact email="lab@example.org"/>
+    </Contacts>
+  </Owner>
+  <Attributes>
+    <Attribute attribute_name="isolation_source" harmonized_name="isolation_source">water & sediment, depth < 5 m</Attribute>
+    <Attribute attribute_name="strain" harmonized_name="strain"/>
+  </Attributes>
+</BioSample>
+<BioSample access="public" submission_date="not a date" id="1005" accession="SAMN01005">
+  <Description>
+    <Title>Record whose INSERT fails</Title>
+    <Organism taxonomy_id="562" taxonomy_name="Escherichia coli"/>
+  </Description>
+</BioSample>
+</BioSampleSet>

@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034  # sourced; the variables it sets are used by the caller
 # Reads the path settings from config.properties without executing it as shell code,
 # so values containing spaces or shell characters are handled safely.
 # Database credentials are deliberately not loaded into the shell; Java reads them directly.
@@ -6,6 +7,9 @@ if [ ! -f "$config_file" ]; then
   echo "Missing $config_file. Run install.py first." >&2
   exit 1
 fi
+# Start empty, so a value inherited from the environment cannot stand in for
+# a setting missing from config.properties.
+biosamplefilepath="" bioprojectfilepath="" idMapDir="" scriptpath="" javapath=""
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   case "$line" in

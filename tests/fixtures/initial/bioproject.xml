@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PackageSet>
+<Package>
+  <Project>
+    <Project>
+      <ProjectID>
+        <ArchiveID accession="PRJNA2001" archive="NCBI" id="2001"/>
+      </ProjectID>
+      <ProjectDescr>
+        <Name>Salmonella survey</Name>
+        <Title>The 'quoted' Salmonella survey</Title>
+        <Description>Backslash \ and "double quotes" in a description.</Description>
+        <ProjectReleaseDate>2014-05-01T00:00:00Z</ProjectReleaseDate>
+      </ProjectDescr>
+      <ProjectType>
+        <ProjectTypeSubmission>
+          <Target capture="eWhole" material="eGenome" sample_scope="eMonoisolate">
+            <Organism species="28901" taxID="28901">
+              <OrganismName>Salmonella enterica</OrganismName>
+              <Strain>LT2</Strain>
+              <Supergroup>eBacteria</Supergroup>
+            </Organism>
+          </Target>
+          <Method method_type="eSequencing"/>
+          <Provider>Sequencing core</Provider>
+        </ProjectTypeSubmission>
+      </ProjectType>
+    </Project>
+    <Submission>
+      <Description>
+        <Organization role="owner" type="institute">
+          <Name abbr="CDC">Centers for Disease Control</Name>
+        </Organization>
+      </Description>
+    </Submission>
+  </Project>
+</Package>
+<Package>
+  <Project>
+    <Project>
+      <ProjectID>
+        <ArchiveID accession="PRJNA2002" archive="NCBI" id="2002"/>
+      </ProjectID>
+      <ProjectDescr>
+        <Name/>
+        <Title>Minimal project</Title>
+      </ProjectDescr>
+    </Project>
+  </Project>
+</Package>
+<Package>
+  <Project>
+    <Project>
+      <ProjectDescr>
+        <Title>Package with no ArchiveID</Title>
+      </ProjectDescr>
+    </Project>
+  </Project>
+</Package>
+</PackageSet>
