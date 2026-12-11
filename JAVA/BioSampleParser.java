@@ -3,6 +3,7 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -15,6 +16,7 @@ import java.util.Hashtable;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.util.Properties;
+import org.postgresql.PGConnection;
 
 /**
  * 
@@ -92,101 +94,205 @@ public class BioSampleParser {
         myProperties = prop;
     }
 
+
+    /**
+     * Thrown for errors that make the whole load invalid (missing input,
+     * lost connection, failed schema change).  The transaction is rolled
+     * back and the program exits with a non-zero status.
+     */
+    static class FatalLoadException extends Exception {
+        private static final long serialVersionUID = 1L;
+        FatalLoadException(String message, Throwable cause) {
+            super(message, cause);
+        }
+        FatalLoadException(String message) {
+            super(message);
+        }
+    }
+
+    // Per-run counters, reported at the end of a load.
+    private int myLoadedRecords;
+    private int mySkippedRecords;
+    private int myFailedRecords;
+
      /**
      * Loads the XML File into the DOM.
      */
-    private void parseXmlFile(String filename){
-        //get the factory
+    private void parseXmlFile(String filename) throws FatalLoadException {
         DocumentBuilderFactory lDocumentBuilderFactory = DocumentBuilderFactory.newInstance();
-
         try {
-            //Using factory get an instance of document builder
             DocumentBuilder lDocumentBuilder = lDocumentBuilderFactory.newDocumentBuilder();
-            myDocument=lDocumentBuilder.parse(filename);
-        }catch(  ParserConfigurationException pce) {
-            myDocument = null;
-            pce.printStackTrace();
-        }catch (SAXException se) {
-            myDocument = null;
-            se.printStackTrace();
-        }catch (IOException ioe) {
-            myDocument = null;
-            ioe.printStackTrace();
+            myDocument=lDocumentBuilder.parse(new java.io.File(filename));
+        } catch(ParserConfigurationException pce) {
+            throw new FatalLoadException("Could not create XML parser", pce);
+        } catch (SAXException se) {
+            throw new FatalLoadException("Could not parse " + filename, se);
+        } catch (IOException ioe) {
+            throw new FatalLoadException("Could not read " + filename, ioe);
         }
     }
 
     /**
-     * Pulls items out of the XML document.
+     * Runs the SQL for one record inside a savepoint, so a failing record is
+     * rolled back on its own instead of aborting the whole transaction.
+     * @return true if the record was stored
      */
-    private void parseBioSampleDebug(){
-        //get the root element
-        if(myDocument != null) {
-            Element lRootElement = myDocument.getDocumentElement();
-            NodeList lNodeList = lRootElement.getElementsByTagName("BioSample");
-            StringBuffer lBuffer = new StringBuffer();
-            if(lNodeList != null && lNodeList.getLength() > 0) {
-                for(int i = 0, n = lNodeList.getLength(); i < n; i++) {
-                    Element lBiosampleElement = (Element)lNodeList.item(i);
-                    lBuffer.append(mySample_Table.parseBioSampleXML(lBiosampleElement));
-                    lBuffer.append(myHuman_Host_Table.parseBioSampleXML(lBiosampleElement));
-                    lBuffer.append(myNon_Human_Host_Table.parseBioSampleXML(lBiosampleElement));
-                    StringBuffer lCollectionTableBuffer = myCollection_Table.parseBioSampleXML(lBiosampleElement);
-                    lBuffer.append(lCollectionTableBuffer);
-                    lBuffer.append(mySubmitter_Table.parseBioSampleXML(lBiosampleElement));
-                    lBuffer.append(myOwner_Table.parseBioSampleXML(lBiosampleElement,
-                            mySubmitter_Table,myCollection_Owner_Table,lCollectionTableBuffer));
-                    lBuffer.append(myCross_Reference_Table.parseBioSampleXML(lBiosampleElement));
-                    lBuffer.append(myStudy_Method_Table.parseBioSampleXML(lBiosampleElement));
+    private boolean executeRecord(String sql, String recordLabel) throws FatalLoadException {
+        if(sql.length() == 0) {
+            mySkippedRecords++;
+            return false;
+        }
+        Savepoint lSavepoint;
+        try {
+            lSavepoint = myConnection.setSavepoint();
+        } catch (SQLException sqle) {
+            throw new FatalLoadException("Could not create savepoint", sqle);
+        }
+        try {
+            myStatement.execute(sql);
+            myConnection.releaseSavepoint(lSavepoint);
+            myLoadedRecords++;
+            return true;
+        } catch (SQLException sqle) {
+            try {
+                myConnection.rollback(lSavepoint);
+                myConnection.releaseSavepoint(lSavepoint);
+            } catch (SQLException rollbackError) {
+                throw new FatalLoadException("Could not roll back failed record " + recordLabel, rollbackError);
+            }
+            myFailedRecords++;
+            System.out.println("Failed to store " + recordLabel + ": " + sqle.getMessage());
+            return false;
+        }
+    }
 
-                    try {
-                        myStatement.execute(lBuffer.toString());
-                    } catch (SQLException sqle) {
-                        sqle.printStackTrace(System.out);
-                    }
-                    lBuffer.setLength(0);
+    private static String describe(Element element, String idAttribute, String fallback) {
+        if(element != null && element.hasAttribute(idAttribute)) {
+            return fallback + " " + element.getAttribute(idAttribute);
+        }
+        return fallback;
+    }
+
+    /**
+     * Parses each BioSample in the current document and stores it.
+     */
+    private void parseBioSamples() throws FatalLoadException {
+        if(myDocument == null) {
+            return;
+        }
+        Element lRootElement = myDocument.getDocumentElement();
+        NodeList lNodeList = lRootElement.getElementsByTagName("BioSample");
+        StringBuffer lBuffer = new StringBuffer();
+        for(int i = 0, n = lNodeList.getLength(); i < n; i++) {
+            Element lBiosampleElement = (Element)lNodeList.item(i);
+            String lLabel = describe(lBiosampleElement, "id", "BioSample");
+            lBuffer.setLength(0);
+            try {
+                StringBuffer lSampleBuffer = mySample_Table.parseBioSampleXML(lBiosampleElement);
+                if(lSampleBuffer.length() == 0) {
+                    // Every other table references the sample row, so without
+                    // it nothing for this record can be stored.
+                    mySkippedRecords++;
+                    continue;
                 }
+                lBuffer.append(lSampleBuffer);
+                lBuffer.append(myHuman_Host_Table.parseBioSampleXML(lBiosampleElement));
+                lBuffer.append(myNon_Human_Host_Table.parseBioSampleXML(lBiosampleElement));
+                StringBuffer lCollectionTableBuffer = myCollection_Table.parseBioSampleXML(lBiosampleElement);
+                lBuffer.append(lCollectionTableBuffer);
+                lBuffer.append(mySubmitter_Table.parseBioSampleXML(lBiosampleElement));
+                lBuffer.append(myOwner_Table.parseBioSampleXML(lBiosampleElement,
+                        mySubmitter_Table,myCollection_Owner_Table,lCollectionTableBuffer));
+                lBuffer.append(myCross_Reference_Table.parseBioSampleXML(lBiosampleElement));
+                lBuffer.append(myStudy_Method_Table.parseBioSampleXML(lBiosampleElement));
+            } catch (RuntimeException re) {
+                myFailedRecords++;
+                System.out.println("Failed to parse " + lLabel + ": " + re);
+                continue;
+            }
+            executeRecord(lBuffer.toString(), lLabel);
+        }
+    }
+
+    /**
+     * Parses each BioProject package in the current document and stores it.
+     */
+    private void parseBioProjects() throws FatalLoadException {
+        if(myDocument == null) {
+            return;
+        }
+        Element lRootElement = myDocument.getDocumentElement();
+        NodeList lNodeList = lRootElement.getElementsByTagName("Package");
+        StringBuffer lBuffer = new StringBuffer();
+        for(int i = 0, n = lNodeList.getLength(); i < n;i++) {
+            Element lPackageElement = (Element)lNodeList.item(i);
+            Element lArchiveElement =
+                    (Element)lPackageElement.getElementsByTagName("ArchiveID").item(0);
+            String lLabel = describe(lArchiveElement, "id", "BioProject");
+            lBuffer.setLength(0);
+            try {
+                StringBuffer lProjectBuffer = myProject_Table.parseBioProjectXML(lPackageElement);
+                if(lProjectBuffer.length() == 0) {
+                    mySkippedRecords++;
+                    continue;
+                }
+                lBuffer.append(lProjectBuffer);
+                lBuffer.append(myOwner_Table.parseBioProjectXML(lPackageElement));
+                lBuffer.append(myProject_Publication_Table.parseBioProjectXML(lPackageElement));
+            } catch (RuntimeException re) {
+                myFailedRecords++;
+                System.out.println("Failed to parse " + lLabel + ": " + re);
+                continue;
+            }
+            executeRecord(lBuffer.toString(), lLabel);
+        }
+    }
+
+    /**
+     * Loads the BioProject/BioSample mapping.  The file is streamed from this
+     * machine (client-side COPY), so it does not need to be on the database
+     * server and no superuser rights are needed.  Pairs whose project or
+     * sample was not loaded are skipped instead of failing the whole load on
+     * a foreign key violation.
+     */
+    private void parseIdMap(String mappingFile) throws FatalLoadException {
+        java.io.Reader lReader = null;
+        try {
+            myStatement.execute("CREATE TEMP TABLE tmp_project_sample "
+                    + "(project_id varchar(50), sample_id varchar(50)) ON COMMIT DROP");
+            lReader = new BufferedReader(new FileReader(mappingFile));
+            long lRows = ((PGConnection)myConnection).getCopyAPI().copyIn(
+                    "COPY tmp_project_sample (project_id, sample_id) FROM STDIN", lReader);
+            int lInserted = myStatement.executeUpdate(
+                    "INSERT INTO project_sample (project_id, sample_id) "
+                    + "SELECT DISTINCT t.project_id, t.sample_id FROM tmp_project_sample t "
+                    + "WHERE EXISTS (SELECT 1 FROM project p WHERE p.project_id = t.project_id) "
+                    + "AND EXISTS (SELECT 1 FROM sample s WHERE s.sample_id = t.sample_id)");
+            System.out.println("Loaded " + lInserted + " of " + lRows
+                    + " project-sample mappings (the rest name a project or sample that is not in the database)");
+        } catch (SQLException sqle) {
+            throw new FatalLoadException("Could not load mapping file " + mappingFile, sqle);
+        } catch (IOException ioe) {
+            throw new FatalLoadException("Could not read mapping file " + mappingFile, ioe);
+        } finally {
+            if(lReader != null) {
+                try { lReader.close(); } catch (IOException ignored) { }
             }
         }
     }
-    
-    private void parseBioProjectDebug(){
-        //get the root element
-        if(myDocument != null) {
-            Element lRootElement = myDocument.getDocumentElement();
-            NodeList lNodeList = lRootElement.getElementsByTagName("Package");
-            StringBuffer lBuffer = new StringBuffer();
-            if(lNodeList != null && lNodeList.getLength() > 0) {
-                for(int i = 0, n = lNodeList.getLength(); i < n;i++) {
-                    System.out.println("Parsing Node "+i);
-                    Element lPackageElement = (Element)lNodeList.item(i);
-                    lBuffer.append(myProject_Table.parseBioProjectXML(lPackageElement));
-                    lBuffer.append(myOwner_Table.parseBioProjectXML(lPackageElement));
-                    lBuffer.append(myProject_Publication_Table.parseBioProjectXML(lPackageElement));
-                    try {
-                        myStatement.execute(lBuffer.toString());
-                    } catch (SQLException sqle) {
-                        sqle.printStackTrace(System.out);
-                    }
-                    lBuffer.setLength(0);
-                }
-            }
-        }
-    }
-    
-    private void parseIdMap(String mappingFile){
+
+    private void executeSchemaStatement(String sql) throws FatalLoadException {
         try {
-            myStatement.execute("copy project_sample (project_id, sample_id) from '" + mappingFile+"'");
+            myStatement.executeUpdate(sql);
         } catch (SQLException sqle) {
-            sqle.printStackTrace(System.out);
+            throw new FatalLoadException("Schema statement failed: " + sql, sqle);
         }
     }
-    private void createTable(TableSQL table) {
-        try {
-            myStatement.executeUpdate(table.toCreateString());
-        } catch (SQLException sqle) {
-            sqle.printStackTrace();
-        }
+
+    private void createTable(TableSQL table) throws FatalLoadException {
+        executeSchemaStatement(table.toCreateString());
     }
+
     /**
      * For debugging purposes only. (Stopped updating after myCollection_Table)
      */
@@ -199,12 +305,12 @@ public class BioSampleParser {
     }
     
     public void clearDocument() {
-    myDocument=null;
+        myDocument=null;
     }
     /**
      * Create all the tables via the JDBC Connection.
      */
-    public void createTables() {
+    public void createTables() throws FatalLoadException {
         createTable(mySample_Table);
         createTable(myProject_Table);
         createTable(myProject_Sample_Table);
@@ -219,77 +325,117 @@ public class BioSampleParser {
         createTable(myStudy_Method_Table);
     }
 
-    private void lockTable(TableSQL table) {
-        try{
-            myStatement.executeUpdate(table.toExclusiveLockString());
-        } catch (SQLException sqle) {
-            sqle.printStackTrace();
-        }
+    private void dropTable(TableSQL table) throws FatalLoadException {
+        executeSchemaStatement(table.toDropString());
     }
+
+
+    // Schema the new data is loaded into before it replaces the live tables.
+    static final String STAGING_SCHEMA = "bioatt_load_staging";
+
     /**
-     * Lock all the tables via the JDBC Connection.
+     * Every table, in the order they can be dropped: tables that reference
+     * others come before the tables they reference.
      */
-    public void lockTables() {
-        lockTable(mySample_Table);
-        lockTable(myOwner_Table);
-        lockTable(myCross_Reference_Table);
-        lockTable(mySubmitter_Table);
-        lockTable(myCollection_Table);
-        lockTable(myCollection_Owner_Table);
-        lockTable(myHuman_Host_Table);
-        lockTable(myNon_Human_Host_Table);
-        lockTable(myStudy_Method_Table);
+    private TableSQL[] tablesInDropOrder() {
+        return new TableSQL[] {
+            myCross_Reference_Table,
+            mySubmitter_Table,
+            myCollection_Owner_Table,
+            myOwner_Table,
+            myNon_Human_Host_Table,
+            myHuman_Host_Table,
+            myCollection_Table,
+            myProject_Publication_Table,
+            myStudy_Method_Table,
+            myProject_Sample_Table,
+            mySample_Table,
+            myProject_Table
+        };
     }
-    /**
-     * Drops the table from the JDBC connection.
-     * @param table  Represents the corresponding table to be dropped.
-     */
-    private void deleteTable(TableSQL table) {
+
+    static String quoteIdentifier(String name) {
+        return "\"" + name.replace("\"", "\"\"") + "\"";
+    }
+
+    private String queryString(String sql) throws FatalLoadException {
         try {
-            myStatement.executeUpdate(table.toDeleteString());
+            java.sql.ResultSet lResult = myStatement.executeQuery(sql);
+            try {
+                lResult.next();
+                return lResult.getString(1);
+            } finally {
+                lResult.close();
+            }
         } catch (SQLException sqle) {
-            sqle.printStackTrace();
+            throw new FatalLoadException("Query failed: " + sql, sqle);
         }
     }
 
+    private long countRows(String schema, TableSQL table) throws FatalLoadException {
+        return Long.parseLong(queryString("SELECT count(*) FROM "
+                + quoteIdentifier(schema) + "." + table.getName()));
+    }
+
     /**
-     * Drops the table from the JDBC connection.
-     * @param table  Represents the corresponding table to be dropped.
+     * Creates an empty staging schema and makes it the target of every
+     * unqualified table name used by the load.  The live tables are not
+     * touched (or locked) until swapStagingIntoLive.
+     * @return the schema that holds the live tables
      */
-    private void dropTable(TableSQL table) {
-        try {
-            myStatement.executeUpdate(table.toDropString());
-        } catch (SQLException sqle) {
-            sqle.printStackTrace();
+    private String startStagingLoad() throws FatalLoadException {
+        String lLiveSchema = queryString("SELECT current_schema()");
+        if(lLiveSchema == null) {
+            throw new FatalLoadException("The database user has no schema on its search_path to load into");
         }
+        if(STAGING_SCHEMA.equals(lLiveSchema)) {
+            throw new FatalLoadException("The live schema must not be named " + STAGING_SCHEMA);
+        }
+        System.out.println("Loading into schema " + STAGING_SCHEMA + "; live tables in schema "
+                + lLiveSchema + " stay in use until the load succeeds.");
+        // A failed run's rollback already removes its staging schema; this
+        // only clears one left behind some other way.
+        executeSchemaStatement("DROP SCHEMA IF EXISTS " + STAGING_SCHEMA + " CASCADE");
+        executeSchemaStatement("CREATE SCHEMA " + STAGING_SCHEMA);
+        executeSchemaStatement("SET LOCAL search_path TO " + STAGING_SCHEMA);
+        createTables();
+        return lLiveSchema;
     }
+
+    /**
+     * Replaces the live tables with the staging tables.  Runs in the same
+     * transaction as the load, so the old tables stay as they are unless the
+     * whole load commits.  Readers are blocked only for this step, not for
+     * the hours the load takes.
+     */
+    private void swapStagingIntoLive(String liveSchema) throws FatalLoadException {
+        long lSamples = countRows(STAGING_SCHEMA, mySample_Table);
+        long lProjects = countRows(STAGING_SCHEMA, myProject_Table);
+        System.out.println("Staged " + lSamples + " samples and " + lProjects + " projects");
+        if(lSamples == 0 || lProjects == 0) {
+            throw new FatalLoadException("The load produced no samples or no projects; "
+                    + "keeping the existing data instead of replacing it");
+        }
+        String lLive = quoteIdentifier(liveSchema);
+        for(TableSQL lTable : tablesInDropOrder()) {
+            // No CASCADE: if a view depends on a live table, the swap fails
+            // and is rolled back rather than silently dropping the view.
+            executeSchemaStatement("DROP TABLE IF EXISTS " + lLive + "." + lTable.getName());
+        }
+        for(TableSQL lTable : tablesInDropOrder()) {
+            // Moves the table's indexes and its SERIAL sequence with it.
+            executeSchemaStatement("ALTER TABLE " + STAGING_SCHEMA + "." + lTable.getName()
+                    + " SET SCHEMA " + lLive);
+        }
+        executeSchemaStatement("DROP SCHEMA " + STAGING_SCHEMA);
+        System.out.println("Replaced the live tables in schema " + liveSchema);
+    }
+
     /**
      * Drops each table defined by the parser over the JDBC Connection.
-     * Usually the bridge tables should be dropped first.
+     * The bridge tables are dropped first.
      */
-    public void deleteTables() {
-        
-        deleteTable(myCross_Reference_Table);
-        deleteTable(mySubmitter_Table);
-        deleteTable(myCollection_Owner_Table);
-        deleteTable(myOwner_Table);
-        deleteTable(myNon_Human_Host_Table);
-        deleteTable(myHuman_Host_Table);
-        deleteTable(myCollection_Table);
-        deleteTable(myProject_Sample_Table);
-        deleteTable(myProject_Publication_Table);
-        deleteTable(myProject_Table);
-        deleteTable(myStudy_Method_Table);
-        deleteTable(mySample_Table);
-        
-    }
-    
-    /**
-     * Drops each table defined by the parser over the JDBC Connection.
-     * Usually the bridge tables should be dropped first.
-     */
-    public void dropTables() {
-        
+    public void dropTables() throws FatalLoadException {
         dropTable(myCross_Reference_Table);
         dropTable(mySubmitter_Table);
         dropTable(myCollection_Owner_Table);
@@ -302,72 +448,74 @@ public class BioSampleParser {
         dropTable(myProject_Sample_Table);
         dropTable(mySample_Table);
         dropTable(myProject_Table);
-        
     }
     
     /**
-     * Establishes the JDBC Connection to the database.
+     * Establishes the JDBC Connection to the database.  Everything done
+     * through this connection is one transaction, committed by
+     * commitAndClose.
      */
-    public void connectToDatabase() {
+    public void connectToDatabase() throws FatalLoadException {
         try {
             Class.forName("org.postgresql.Driver");
         } catch (ClassNotFoundException e) {
-
-                System.out.println("Where is your PostgreSQL JDBC Driver? "
-                                + "Include in your library path!");
-                e.printStackTrace();
-                return;
-
+            throw new FatalLoadException("Where is your PostgreSQL JDBC Driver? "
+                                         + "Include it in your classpath!", e);
         }
-        Connection connection = null;
+        String lServer=myProperties.getProperty("SERVERNAME");
+        String lDb=myProperties.getProperty("DATABASE_NAME");
+        String lUsername=myProperties.getProperty("USERNAME");
+        String lPassword=myProperties.getProperty("PASSWORD");
+        if(lServer == null || lDb == null || lUsername == null) {
+            throw new FatalLoadException("SERVERNAME, DATABASE_NAME and USERNAME must be set in the configuration file");
+        }
         try {
-            String lServer=myProperties.getProperty("SERVERNAME");
-            String lDb=myProperties.getProperty("DATABASE_NAME");
-            String lUsername=myProperties.getProperty("USERNAME");
-            String lPassword=myProperties.getProperty("PASSWORD");
-            connection = DriverManager.getConnection(
+            myConnection = DriverManager.getConnection(
                 "jdbc:postgresql://"+lServer+"/"+lDb,lUsername, lPassword);
-            connection.setAutoCommit(false);
+            myConnection.setAutoCommit(false);
+            myStatement = myConnection.createStatement();
         } catch (SQLException sqle) {
-            System.out.println("Connection failed!  Check output console!");
-            sqle.printStackTrace();
+            closeQuietly();
+            throw new FatalLoadException("Could not connect to the database", sqle);
+        }
+        System.out.println("Connected.");
+    }
+
+    /**
+     * Commits the transaction and closes the JDBC Connection.
+     */
+    public void commitAndClose() throws FatalLoadException {
+        if(myConnection == null) {
             return;
         }
-        if(connection !=null ) {
-            myConnection=connection;
-            try {
-                myStatement = myConnection.createStatement();
-            } catch (SQLException sqle) {
-                sqle.printStackTrace();
-            }
-            System.out.println("Connected.");
-        } else {
-            System.out.println("Failed to connect!");
+        try {
+            myConnection.commit();
+        } catch (SQLException sqle) {
+            throw new FatalLoadException("Could not commit", sqle);
+        } finally {
+            closeQuietly();
         }
-        
     }
-    
-    /**
-     * Closes the JDBC Connection to the Database.
-     */
-    public void closeConnectionToDatabase() {
-        if(myConnection != null) {
 
+    /**
+     * Rolls back anything not yet committed and closes the connection.
+     */
+    public void closeQuietly() {
+        if(myConnection != null) {
             try {
-                myConnection.commit();
+                myConnection.rollback();
+            } catch (SQLException ignored) {
+            }
+            try {
                 if(myStatement != null) {
                     myStatement.close();
-                    myStatement = null;
                 }
                 myConnection.close();
-            } catch (SQLException sqle) {
-                sqle.printStackTrace();
-            } finally {
-                myStatement=null;
-                myConnection=null;
+            } catch (SQLException ignored) {
             }
-            
         }
+        myStatement=null;
+        myConnection=null;
     }
     
     /**
@@ -378,49 +526,135 @@ public class BioSampleParser {
     }
 
     public static void usage() {
-        System.out.println("usage: BioSampleParser [rebuilddb]");
-        System.out.println("Drops all tables and re-creates all tables in the schema.");
-        System.out.println("       or");
-        System.out.println("       BioSampleParser [loadnewdata] <samplenum> <sampleprefix> <projectnum> <projectprefix> <mappath>");
-        System.out.println("Overwrites all existing data in the database and loads the data from the files specified.");        System.out.println("where  <samplenum> is the number of XML files containing BioSample XML data");
+        System.out.println("usage: BioSampleParser rebuilddb <configfile>");
+        System.out.println("       Drops all tables and re-creates them empty.  Deletes all data; loadnewdata does not need it.");
+        System.out.println("   or: BioSampleParser loadnewdata <samplenum> <sampleprefix> <projectnum> <projectprefix> <mappath> <geomapfile> <configfile>");
+        System.out.println("       Loads the files specified into new tables and, only if that succeeds,");
+        System.out.println("       replaces the existing tables with them.  On failure the existing data is kept.");
+        System.out.println("where  <samplenum> is the number of XML files containing BioSample XML data");
         System.out.println("       <sampleprefix> is the absolute path and prefix of XML files containing BioSample XML data");
         System.out.println("       The files would be named <sampleprefix>0.xml thru <sampleprefix><samplenum>-1.xml");
         System.out.println("       <projectnum> is the number of XML files containing BioProject XML data");
         System.out.println("       <projectprefix> is the absolute path and prefix of XML files containing BioProject XML data");
         System.out.println("       The files would be named <projectprefix>0.xml thru <projectprefix><projectnum>-1.xml");
         System.out.println("       <mappath> is the file containing the mapping between BioProject ids and BioSample ids.");
-
-        
+        System.out.println("       <geomapfile> is the tab-separated file mapping geo_loc_name values to normalized names.");
+        System.out.println("       <configfile> is the config.properties file written by install.py.");
     }
-    public static Hashtable<String,String> loadGeoMapper(String filename) {
+
+    public static Hashtable<String,String> loadGeoMapper(String filename) throws FatalLoadException {
         Hashtable<String,String> lGeoMapper = new Hashtable<String,String>();
+        BufferedReader lReader = null;
         try {
-            BufferedReader lReader = new BufferedReader(new FileReader(filename));
+            lReader = new BufferedReader(new FileReader(filename));
             String lLine=lReader.readLine();
+            int lLineNumber = 1;
             while(lLine != null) {
                String []lKey_and_Value = lLine.split("\t");
-               String lKey=lKey_and_Value[0];
-               String lValue=lKey_and_Value[1];
-               lGeoMapper.put(lKey,lValue);
+               if(lKey_and_Value.length >= 2) {
+                   lGeoMapper.put(lKey_and_Value[0],lKey_and_Value[1]);
+               } else if(lLine.trim().length() > 0) {
+                   System.out.println("Ignoring malformed line " + lLineNumber + " in " + filename);
+               }
                lLine=lReader.readLine();
+               lLineNumber++;
             }
         } catch(IOException ioe) {
-            ioe.printStackTrace();
-            lGeoMapper.clear();
+            throw new FatalLoadException("Could not read geo mapping file " + filename, ioe);
+        } finally {
+            if(lReader != null) {
+                try { lReader.close(); } catch (IOException ignored) { }
+            }
         }
         return lGeoMapper; 
     }
 
-    public static Properties loadProperties(String filename) {
+    public static Properties loadProperties(String filename) throws FatalLoadException {
         Properties lProp = new Properties();
+        FileReader lReader = null;
         try {
-            lProp.load(new FileReader(filename)); 
+            lReader = new FileReader(filename);
+            lProp.load(lReader); 
         } catch(IOException ioe) {
-            ioe.printStackTrace();
-            lProp = null;
+            throw new FatalLoadException("Could not read configuration file " + filename, ioe);
+        } finally {
+            if(lReader != null) {
+                try { lReader.close(); } catch (IOException ignored) { }
+            }
         }
         return lProp; 
     }
+
+    private static int parseCount(String value, String name) throws FatalLoadException {
+        try {
+            int lCount = Integer.parseInt(value);
+            if(lCount < 0) {
+                throw new FatalLoadException(name + " must not be negative: " + value);
+            }
+            return lCount;
+        } catch (NumberFormatException nfe) {
+            throw new FatalLoadException(name + " must be a valid integer: " + value, nfe);
+        }
+    }
+
+    /**
+     * Replaces the contents of the database with the given files.  The data
+     * is loaded into fresh tables in a staging schema, which replace the live
+     * tables only once everything has loaded.  All of it is one transaction,
+     * so if anything fatal goes wrong (including the JVM dying) the previous
+     * data is left untouched and the staging schema disappears with the
+     * rollback.
+     */
+    private static void loadNewData(String[] args) throws FatalLoadException {
+        int lNumOfBioSampleFiles = parseCount(args[1], "Number of BioSample files");
+        String lBioSampleFileName = args[2];
+        int lNumOfBioProjectFiles = parseCount(args[3], "Number of BioProject files");
+        String lBioProjectFileName = args[4];
+        String lBioProjectBioSampleIDMapping = args[5];
+        Hashtable<String,String> lGeoMapper=loadGeoMapper(args[6]);
+        Properties lProp = loadProperties(args[7]);
+        BioSampleParser lParser = new BioSampleParser(lGeoMapper,lProp);
+        lParser.connectToDatabase();
+        try {
+            String lLiveSchema = lParser.startStagingLoad();
+            for(int i=0;i<lNumOfBioSampleFiles;i++) {
+                String lFileName = lBioSampleFileName +i+".xml";
+                System.out.println("Parsing "+lFileName);
+                lParser.parseXmlFile(lFileName);
+                lParser.parseBioSamples();
+                lParser.clearDocument();
+            }
+            for(int i=0;i<lNumOfBioProjectFiles;i++) {
+                String lFileName = lBioProjectFileName +i+".xml";
+                System.out.println("Parsing "+lFileName);
+                lParser.parseXmlFile(lFileName);
+                lParser.parseBioProjects();
+                lParser.clearDocument();
+            }
+            lParser.parseIdMap(lBioProjectBioSampleIDMapping);
+            System.out.println("Loaded " + lParser.myLoadedRecords + " records");
+            System.out.println("Skipped " + lParser.mySkippedRecords + " records with no usable data");
+            System.out.println("Failed " + lParser.myFailedRecords + " records (see messages above)");
+            lParser.swapStagingIntoLive(lLiveSchema);
+            lParser.commitAndClose();
+        } finally {
+            lParser.closeQuietly();
+        }
+    }
+
+    private static void rebuildDatabase(String[] args) throws FatalLoadException {
+        Properties lProp = loadProperties(args[1]);
+        BioSampleParser lParser = new BioSampleParser(new Hashtable<String,String>(),lProp);
+        lParser.connectToDatabase();
+        try {
+            lParser.dropTables();
+            lParser.createTables();
+            lParser.commitAndClose();
+        } finally {
+            lParser.closeQuietly();
+        }
+    }
+
     /**
      * Connects to the database, drops all existing tables,
      * creates all necessary tables, reads a Biosample XML file into
@@ -430,54 +664,22 @@ public class BioSampleParser {
      * @param args the command line arguments
      */
     public static void main(String[] args) {
-        String lFunction = args[0];
-        if("loadnewdata".equals(lFunction)) {
-            try {
-                int lNumOfBioSampleFiles = Integer.parseInt(args[1]);
-                String lBioSampleFileName = args[2];
-                int lNumOfBioProjectFiles = Integer.parseInt(args[3]);
-                String lBioProjectFileName = args[4];
-                String lBioProjectBioSampleIDMapping = args[5];
-                String lGeoFileName = args[6];
-                Hashtable<String,String> lGeoMapper=loadGeoMapper(lGeoFileName);
-                String lConfigFileName = args[7];
-                Properties lProp = loadProperties(lConfigFileName);
-                BioSampleParser lParser = new BioSampleParser(lGeoMapper,lProp);
-                lParser.connectToDatabase();
-                lParser.deleteTables();
-                for(int i=0;i<lNumOfBioSampleFiles;i++) {
-                    String lFileName = lBioSampleFileName +i+".xml";
-                    System.out.println("Parsing "+lFileName);
-                    lParser.parseXmlFile(lFileName);
-                    lParser.parseBioSampleDebug();
-            lParser.clearDocument();
-                }
-                for(int i=0;i<lNumOfBioProjectFiles;i++) {
-                    String lFileName = lBioProjectFileName +i+".xml";
-                    System.out.println("Parsing "+lFileName);
-                    lParser.parseXmlFile(lFileName);
-                    lParser.parseBioProjectDebug();
-            lParser.clearDocument();
-                }
-                lParser.closeConnectionToDatabase();
-                lParser.connectToDatabase();
-                lParser.parseIdMap(lBioProjectBioSampleIDMapping);
-                lParser.closeConnectionToDatabase();
-            } catch (NumberFormatException nfe) {
-                System.err.println("Number of file must be a valid integer.");
-                System.exit(-1);
+        String lFunction = (args.length > 0) ? args[0] : "";
+        try {
+            if("loadnewdata".equals(lFunction) && args.length == 8) {
+                loadNewData(args);
+            } else if ("rebuilddb".equals(lFunction) && args.length == 2) {
+                rebuildDatabase(args);
+            } else {
+                usage();
+                System.exit(2);
             }
-        } else  if ("rebuilddb".equals(lFunction)) {
-            Hashtable<String,String> lGeoMapper=new Hashtable<String,String>();
-            String lConfigFileName = args[1];
-            Properties lProp = loadProperties(lConfigFileName);
-            BioSampleParser lParser = new BioSampleParser(lGeoMapper,lProp);
-            lParser.connectToDatabase();
-            lParser.dropTables();
-            lParser.createTables();
-            lParser.closeConnectionToDatabase();
-        } else {
-            usage();
+        } catch (FatalLoadException fle) {
+            System.err.println("ERROR: " + fle.getMessage());
+            if(fle.getCause() != null) {
+                fle.getCause().printStackTrace();
+            }
+            System.exit(1);
         }
     }
 }

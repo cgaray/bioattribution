@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eux -o pipefail
+cd "$(dirname "$0")"
 date
 # Download XML
 ./DataDownload.sh

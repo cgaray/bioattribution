@@ -76,7 +76,7 @@ public class Sample_Table extends TableSQL {
 
         
         lFoundSampleData = myRow.pullAttribute("accession_id",
-                                               biosampleRootElement,"id")
+                                               biosampleRootElement,"accession")
                            || lFoundSampleData;
         NodeList lIDs = biosampleRootElement.getElementsByTagName("Id");
         for(int i=0;i<lIDs.getLength();i++)
@@ -89,7 +89,7 @@ public class Sample_Table extends TableSQL {
             }
         }
 
-        for(int i=0;i<=lAttributes.getLength();i++) {
+        for(int i=0;i<lAttributes.getLength();i++) {
 
             Element lHarmonizedNode = (Element)lAttributes.item(i);
             if(lHarmonizedNode != null) {
@@ -117,10 +117,12 @@ public class Sample_Table extends TableSQL {
                              
                 // May not be the right column; this may actually be the strain name
                 if("isolate".equals(lHarmonizedNodeName)) {
-                    lFoundSampleData=myRow.pullValue("isolate",lHarmonizedNode);
+                    lFoundSampleData=myRow.pullValue("isolate",lHarmonizedNode)
+                            ||lFoundSampleData;
                 }
                 if("collected_by".equals(lHarmonizedNodeName)) {
-                    lFoundSampleData=myRow.pullValue("collected_by",lHarmonizedNode);
+                    lFoundSampleData=myRow.pullValue("collected_by",lHarmonizedNode)
+                            ||lFoundSampleData;
                 }
             }
         }
@@ -140,7 +142,9 @@ public class Sample_Table extends TableSQL {
                 String lValue = lOrganismNode.getAttribute("taxonomy_name");
                 if(lValue != null) {
                     Matcher lMatcher = myTaxonomySerovarPattern.matcher(lValue);
-                    if(lMatcher.matches()) {
+                    // find(), not matches(): the serovar is usually followed
+                    // by " str. ...", which the pattern deliberately excludes.
+                    if(lMatcher.find()) {
                         myRow.setItem("computed_serovar",lMatcher.group(1));
                         lFoundAttribute = true;
                     }

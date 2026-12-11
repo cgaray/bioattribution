@@ -68,15 +68,21 @@ public class Owner_Table extends TableSQL {
         //Parse the XML
         NodeList lOwners = biosampleRootElement.getElementsByTagName("Owner");
         Element lOwnerNode = (Element)lOwners.item(0);
-        NodeList lOwnerNameList = lOwnerNode.getElementsByTagName("Name");
-        Element lNameNode = (Element)lOwnerNameList.item(0);
-        myRow.pullValue("institution", lNameNode);
-        myRow.pullAttribute("institution_abbreviation", lNameNode, "abbreviation");
+        if(lOwnerNode != null) {
+            NodeList lOwnerNameList = lOwnerNode.getElementsByTagName("Name");
+            Element lNameNode = (Element)lOwnerNameList.item(0);
+            myRow.pullValue("institution", lNameNode);
+            myRow.pullAttribute("institution_abbreviation", lNameNode, "abbreviation");
+        }
                 
         NodeList lContacts = biosampleRootElement.getElementsByTagName("Contact");
-        for(int i=0;i<=lContacts.getLength();i++) {
+        for(int i=0;i<lContacts.getLength();i++) {
             Element lContactNode = (Element)lContacts.item(i);
             if(lContactNode != null) {
+                // Contact fields must not carry over from the previous contact.
+                myRow.removeItem("lname");
+                myRow.removeItem("fname");
+                myRow.removeItem("email");
                 NodeList lContactNameList = lContactNode.getElementsByTagName("Name");
                 
                 Element lContactNameElement = (Element)lContactNameList.item(0);
@@ -102,23 +108,26 @@ public class Owner_Table extends TableSQL {
         myRow.clear();
         Element lArchiveElement =  
             (Element)bioProjectElement.getElementsByTagName("ArchiveID").item(0);
-        System.out.println(lArchiveElement.getAttribute("id"));
-        myRow.pullAttributeWithPrefix("project_id",
-                                      lArchiveElement,"id",
-                                      "BioProject");
+        if(!myRow.pullAttributeWithPrefix("project_id",
+                                          lArchiveElement,"id",
+                                          "BioProject")) {
+            // Without a project id the row cannot be linked to anything.
+            return new StringBuffer();
+        }
         Element lOrganizationElement =
                 (Element)bioProjectElement.getElementsByTagName("Organization").item(0);
-        Element lNameElement = 
-                (Element)lOrganizationElement.getElementsByTagName("Name").item(0);
-        
-        myRow.pullValue("institution", lNameElement);
-        myRow.pullAttribute("institution_abbreviation",lNameElement,"abbr");
+        if(lOrganizationElement != null) {
+            Element lNameElement = 
+                    (Element)lOrganizationElement.getElementsByTagName("Name").item(0);
+            myRow.pullValue("institution", lNameElement);
+            myRow.pullAttribute("institution_abbreviation",lNameElement,"abbr");
+        }
         
         Element lProjectTypeElement = 
                 (Element)bioProjectElement.getElementsByTagName("ProjectType").item(0);
-        NodeList lProjectTypeSubmissionList =
-                (NodeList)lProjectTypeElement.getElementsByTagName("ProjectTypeSubmission");
-        if(lProjectTypeSubmissionList.getLength()>0) {
+        NodeList lProjectTypeSubmissionList = (lProjectTypeElement == null) ? null :
+                lProjectTypeElement.getElementsByTagName("ProjectTypeSubmission");
+        if(lProjectTypeSubmissionList != null && lProjectTypeSubmissionList.getLength()>0) {
             Element lProjectTypeSubmissionElement =
                     (Element)lProjectTypeSubmissionList.item(0);
             NodeList lProviderList = 

@@ -47,9 +47,12 @@ public class Study_Method_Table extends TableSQL {
         //Parse the XML
         NodeList lDescriptionList = biosampleRootElement.getElementsByTagName("Description");
         Element lDescriptionNode = (Element)lDescriptionList.item(0);
+        if(lDescriptionNode == null) {
+            return lBuffer;
+        }
         NodeList lParagraphs = lDescriptionNode.getElementsByTagName("Paragraph");
         
-        for(int i=0;i<=lParagraphs.getLength();i++) {
+        for(int i=0;i<lParagraphs.getLength();i++) {
             Element lParagraphNode = (Element)lParagraphs.item(i);
             if(lParagraphNode != null && lParagraphNode.getFirstChild() != null) {
                String lParagraphValue = lParagraphNode.getFirstChild().getNodeValue();

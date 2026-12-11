@@ -1,4 +1,9 @@
 *.out
 *.class
 config.properties
-config.properites.bak
+config.properties.bak
+scripts/deletedIDs.txt
+scripts/filter.awk
+JAVA/biosampleparser/
+__pycache__/
+*.pyc
