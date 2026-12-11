@@ -1,30 +1,32 @@
-import xml.dom.minidom
-from xml.parsers.expat import ExpatError
+from __future__ import print_function
+
 import os
 import sys
+import xml.dom.minidom
+from xml.parsers.expat import ExpatError
 
-IDMapPath = sys.argv[1]
-IDMapPath = IDMapPath[1:-1]
-scriptPath = sys.argv[2] 
-scriptPath = scriptPath[1:-1]
-xmlIndex = open(IDMapPath + 'PRJNA_parsedID.out').readlines()
-outfile = open(scriptPath + 'BioSampleIDs.out', 'a')
-firstline = 0
 
-for j in range (firstline,len(xmlIndex)):
-        BioProjectID = str(xmlIndex[j][0:len(xmlIndex[j])-1])
-        XMLfile = IDMapPath + "BioProject" + BioProjectID + ".xml"
-        if os.path.isfile(XMLfile) == True:
+def strip_quotes(path):
+    if len(path) >= 2 and path[0] == path[-1] == '"':
+        return path[1:-1]
+    return path
+
+
+IDMapPath = strip_quotes(sys.argv[1])
+scriptPath = strip_quotes(sys.argv[2])
+
+with open(os.path.join(IDMapPath, 'PRJNA_parsedID.out')) as index_file:
+    xmlIndex = [line.strip() for line in index_file if line.strip()]
+
+with open(os.path.join(scriptPath, 'BioSampleIDs.out'), 'a') as outfile:
+    for BioProjectID in xmlIndex:
+        XMLfile = os.path.join(IDMapPath, "BioProject" + BioProjectID + ".xml")
+        if os.path.isfile(XMLfile):
             try:
                 dom = xml.dom.minidom.parse(XMLfile)
-                Link = dom.getElementsByTagName('Link')
-                k = 0
-                for k in range(0, len(Link)):
-                        Id = Link[k].getElementsByTagName('Id')[0].firstChild.nodeValue
-                        MappedIDs = str(Id) + "\n"
-                        outfile.write(MappedIDs)
+                for Link in dom.getElementsByTagName('Link'):
+                    ids = Link.getElementsByTagName('Id')
+                    if ids and ids[0].firstChild is not None:
+                        outfile.write(str(ids[0].firstChild.nodeValue) + "\n")
             except ExpatError:
-                print "Ignoring BioProject "+BioProjectID
-outfile.close()
-
-
+                print("Ignoring BioProject " + BioProjectID)

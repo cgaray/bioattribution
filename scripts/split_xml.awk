@@ -25,11 +25,12 @@ BEGIN {
       print NR":"$0 >> (filePrefix ".long");
       line=0;
     } else {
-      gsub(/R\&D/,"R&amp;D",$0);
-      gsub(/\& /,"&amp;",$0);
-      gsub(/< /,"&lt; ",$0);
-      gsub(/<15.0 cm/,"&lt;15.0 cm",$0);
-      gsub(/<2 Y/,"&lt;2 Y",$0);
+      # In gsub replacements a bare "&" means "the matched text", so it must be escaped as "\\&".
+      gsub(/R&D/,"R\\&amp;D",$0);
+      gsub(/& /,"\\&amp; ",$0);
+      gsub(/< /,"\\&lt; ",$0);
+      gsub(/<15\.0 cm/,"\\&lt;15.0 cm",$0);
+      gsub(/<2 Y/,"\\&lt;2 Y",$0);
       savedLines[line]=$0;
       line++;
     }
