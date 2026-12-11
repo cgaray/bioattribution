@@ -102,7 +102,9 @@ A. Hardware Requirements
 This software was tested on a Xeon X5550 @2.67 GHz.  It requires at least 24 GB of Disk Space for the NCBI data and 10 GB for the postgresql database.
 
 B. Pre-requisite Postgresql
-Postgresql database needs to be installed and database needs to be created prior to running the install.py script. The username, password, server, and databasename will be needed to run the installation script. The user should be a superuser on Postgres. This can be done by running the SQL "ALTER USER <username> superuser;".
+Postgresql database needs to be installed and database needs to be created prior to running the install.py script. The username, password, server, and databasename will be needed to run the installation script. The user needs permission to create tables in the database; superuser rights are not required, because the BioProject/BioSample mapping is now streamed from the client rather than read from a file on the database server.
+
+The bundled JDBC driver (postgresql-9.1-902) predates SCRAM password authentication, which is the default from PostgreSQL 14 onwards. On newer servers either store the user's password as MD5 (`SET password_encryption = 'md5'; ALTER USER <username> PASSWORD '...';` and use `md5` in `pg_hba.conf`) or replace the jar with a current PostgreSQL JDBC driver.
 
 C. install.py
 Run python install.py: It creates a config.properties file, builds the JAVA code, and moves the resulting class files into a biosampleparser sub-directory. Please answer the questions with results that correspond to your environment.  Note that directories entered should contain absolute paths.  The script will attempt to make directories if they are missing, but the parent directory must exist.  This is a sample run

@@ -60,7 +60,7 @@ public class Collection_Table extends TableSQL {
         //Parse the XML
         NodeList lAttributes = biosampleRootElement.getElementsByTagName("Attribute");
         boolean lFoundSampleData=false;
-        for(int i=0;i<=lAttributes.getLength();i++) {
+        for(int i=0;i<lAttributes.getLength();i++) {
 
             Element lAttributeNode = (Element)lAttributes.item(i);
             if(lAttributeNode != null) {
@@ -69,10 +69,12 @@ public class Collection_Table extends TableSQL {
  
                 if("geo_loc_name".equals(lHarmonizedNodeName)) {
                     lFoundSampleData = myRow.pullValue("geo_loc_name",lAttributeNode) | lFoundSampleData;
-                    String lGeoLocName = lAttributeNode.getFirstChild().getNodeValue();
-                    String lGeoLocMod = myGeoMapper.get(lGeoLocName);
-                    if(lGeoLocMod != null) {
-                        myRow.setItem("geo_loc_name_mod",lGeoLocMod);
+                    if(lAttributeNode.getFirstChild() != null) {
+                        String lGeoLocName = lAttributeNode.getFirstChild().getNodeValue();
+                        String lGeoLocMod = (lGeoLocName == null) ? null : myGeoMapper.get(lGeoLocName);
+                        if(lGeoLocMod != null) {
+                            myRow.setItem("geo_loc_name_mod",lGeoLocMod);
+                        }
                     }
                 }
                 if("lat_lon".equals(lHarmonizedNodeName)) {
@@ -109,6 +111,20 @@ public class Collection_Table extends TableSQL {
         return lBuffer;
 
     }
+    /**
+     * Expands a two-digit year to the most recent year that is not in the
+     * future, e.g. in 2026 "26" becomes 2026 and "27" becomes 1927.
+     */
+    static String expandTwoDigitYear(int twoDigitYear) {
+        int lCurrentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        int lCentury = (lCurrentYear / 100) * 100;
+        int lYear = lCentury + twoDigitYear;
+        if(lYear > lCurrentYear) {
+            lYear -= 100;
+        }
+        return Integer.toString(lYear);
+    }
+
     public String getYear(String lDate) {
         String lYear = "undefined";
         if(lDate.length() >= 4) {
@@ -122,24 +138,22 @@ public class Collection_Table extends TableSQL {
                 if(lMatcher.matches()) {
                     lYear=lFirstFour;
                 }else {
-                    for(int i=lDate.length()-5;i>=0;i--) {
-                         
-                        // Check for formats like
-                        // something.04.03 -> 03 is the last 2 of the year
-                        // something/04/03 -> 03 is the last 2 of the year
-                        // something-3-03 -> 03 is the last 2 of the year
-                        if((lDate.charAt(i)==lLastFour.charAt(1)) &&
-                           (lLastFour.charAt(1)=='/' || lLastFour.charAt(1)=='-'
-                           || lLastFour.charAt(1)=='.' || lLastFour.charAt(1)==' ')) {
-                            
-                            // Assumes 00-19 are in the 2000s
-                            // 20-99 are in the 1900s
-                            if(lLastFour.charAt(2)<'2') {
-                                lYear="20"+lLastFour.substring(2);
-                            } else {
-                                lYear="19"+lLastFour.substring(2);
-                            }
-                        }
+                    // Check for formats like
+                    // something.04.03 -> 03 is the last 2 of the year
+                    // something/04/03 -> 03 is the last 2 of the year
+                    // something-3-03  -> 03 is the last 2 of the year
+                    char lSeparator = lLastFour.charAt(1);
+                    boolean lHasSeparator = lSeparator=='/' || lSeparator=='-'
+                            || lSeparator=='.' || lSeparator==' ';
+                    char lTens = lLastFour.charAt(2);
+                    char lOnes = lLastFour.charAt(3);
+                    // As before, the same separator must also appear earlier
+                    // in the date (e.g. 3/4/05), so "5-10" is not a year.
+                    boolean lSeparatorRepeated =
+                            lDate.lastIndexOf(lSeparator, lDate.length()-5) >= 0;
+                    if(lHasSeparator && lSeparatorRepeated
+                       && Character.isDigit(lTens) && Character.isDigit(lOnes)) {
+                        lYear = expandTwoDigitYear((lTens-'0')*10 + (lOnes-'0'));
                     }
                 }
             }
