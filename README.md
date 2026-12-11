@@ -29,7 +29,7 @@ Processing time
 --------------------
 We have observed data download, data processing, and database import times of between 7 hours and 8 hours on a dual-processor (Intel Xeon E7-2830 2.13 GhZ) machine with 16 gigabytes of memory. 
 
-On machines with more memory, it may be more efficient to split the initial Biosample and Bioproject XML files into larger segments. This setting can be changed in the `scripts/DataSplit.sh` script.
+The Java parser reads each XML file one record at a time, so its memory use does not grow with the size of the split files. The number of records per file can be changed in the `scripts/DataSplit.sh` script.
 
 Project organization
 ====================
@@ -150,8 +150,7 @@ Run python install.py: It creates a config.properties file, builds the JAVA code
 
 II. After these paths have been configured, and the java code has been compiled, DataUpload.sh is the script which executes all the necessary helper programs to populate the database with the latest information from BioSample and BioProject.  It calls DataDownload.sh (to download files), DataSplit.sh (to split the files to a manageable size for Java) DataMapping.sh (to map BioSample IDs to BioProject IDs) and DataUpdate.sh (to populate the posrgresql database).  I.e. running ./DataUpload from the scripts/ directory should populate the database with all the information. 
 Updates are safe to fail: DataUpdate.sh loads the new data into a temporary `bioatt_load_staging` schema and only replaces the existing tables once the whole load has succeeded, all in one transaction. If anything fails (a bad download, a crash, a lost connection, or a load that produced no samples), the database keeps the previous data and stays readable throughout the load. Do not run `BioSampleParser rebuilddb` as part of an update: it drops the existing tables straight away.
-Note: The data from NCBI may change over time.  One particular area where this can be problematic is in the DataSplit.sh script.  If there are too many items specified in an XML file, the Java code may have an OutOfMemoryError.  The current distribution has maxRecords set to "1000" for BioSample and "2000" for BioProject.  If an OutOfMemoryError is observed, the maxRecords value should be decreased.  A recent run for the BioSampleSet generated over 4000 files.  If maxRecords were 500, then there would be 8000 files generated on a similar run.
-awk -v filePrefix="${biosamplefilepath}/FtpBioSample" -v openingTag="<BioSampleSet>" -v closingTag="</BioSampleSet>" -v beginTag1="<BioSample>" -v beginTag2="<BioSample " -v endTag="</BioSample>" -v maxRecords="1000" -f ${scriptpath}/split_xml.awk ${biosamplefilepath}/biosample_set.xml
+Note: The Java parser streams each XML file one BioSample or BioProject record at a time, so the size of the files made by DataSplit.sh (the maxRecords setting) no longer affects memory use. Earlier versions loaded each whole file into memory and could fail with an OutOfMemoryError on large files.
 
 Connecting LabKey to Postgres
 -----------------------------

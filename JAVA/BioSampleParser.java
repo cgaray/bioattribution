@@ -4,13 +4,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
-import org.w3c.dom.Document;
+import javax.xml.stream.XMLStreamException;
 import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
-import org.xml.sax.SAXException;
 import java.util.Hashtable;
 import java.io.BufferedReader;
 import java.io.FileReader;
@@ -22,7 +17,6 @@ import org.postgresql.PGConnection;
  * @author WCHANG
  */
 public class BioSampleParser {
-    private Document myDocument;
     private Properties myProperties;
     
     // What follows is a list of tables which are defined in BioAttributionDB
@@ -114,20 +108,34 @@ public class BioSampleParser {
     private int mySkippedRecords;
     private int myFailedRecords;
 
-     /**
-     * Loads the XML File into the DOM.
+    /**
+     * Opens filename for reading one recordName element at a time.  The file
+     * is streamed rather than loaded whole, so its size does not matter.
      */
-    private void parseXmlFile(String filename) throws FatalLoadException {
-        DocumentBuilderFactory lDocumentBuilderFactory = DocumentBuilderFactory.newInstance();
+    private static XmlRecordReader openRecords(String filename, String recordName)
+            throws FatalLoadException {
         try {
-            DocumentBuilder lDocumentBuilder = lDocumentBuilderFactory.newDocumentBuilder();
-            myDocument=lDocumentBuilder.parse(new java.io.File(filename));
-        } catch(ParserConfigurationException pce) {
-            throw new FatalLoadException("Could not create XML parser", pce);
-        } catch (SAXException se) {
-            throw new FatalLoadException("Could not parse " + filename, se);
+            return new XmlRecordReader(filename, recordName);
+        } catch (XMLStreamException xse) {
+            throw new FatalLoadException("Could not parse " + filename, xse);
         } catch (IOException ioe) {
             throw new FatalLoadException("Could not read " + filename, ioe);
+        }
+    }
+
+    private static Element nextRecord(XmlRecordReader reader, String filename)
+            throws FatalLoadException {
+        try {
+            return reader.next();
+        } catch (XMLStreamException xse) {
+            throw new FatalLoadException("Could not parse " + filename, xse);
+        }
+    }
+
+    private static void closeRecords(XmlRecordReader reader) {
+        try {
+            reader.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -174,77 +182,101 @@ public class BioSampleParser {
     }
 
     /**
-     * Parses each BioSample in the current document and stores it.
+     * Builds the SQL that stores one BioSample, or returns null when the
+     * record has no sample row: every other table references the sample
+     * row, so without it nothing for the record can be stored.
      */
-    private void parseBioSamples() throws FatalLoadException {
-        if(myDocument == null) {
-            return;
+    String bioSampleSql(Element lBiosampleElement) {
+        StringBuffer lSampleBuffer = mySample_Table.parseBioSampleXML(lBiosampleElement);
+        if(lSampleBuffer.length() == 0) {
+            return null;
         }
-        Element lRootElement = myDocument.getDocumentElement();
-        NodeList lNodeList = lRootElement.getElementsByTagName("BioSample");
         StringBuffer lBuffer = new StringBuffer();
-        for(int i = 0, n = lNodeList.getLength(); i < n; i++) {
-            Element lBiosampleElement = (Element)lNodeList.item(i);
-            String lLabel = describe(lBiosampleElement, "id", "BioSample");
-            lBuffer.setLength(0);
-            try {
-                StringBuffer lSampleBuffer = mySample_Table.parseBioSampleXML(lBiosampleElement);
-                if(lSampleBuffer.length() == 0) {
-                    // Every other table references the sample row, so without
-                    // it nothing for this record can be stored.
+        lBuffer.append(lSampleBuffer);
+        lBuffer.append(myHuman_Host_Table.parseBioSampleXML(lBiosampleElement));
+        lBuffer.append(myNon_Human_Host_Table.parseBioSampleXML(lBiosampleElement));
+        StringBuffer lCollectionTableBuffer = myCollection_Table.parseBioSampleXML(lBiosampleElement);
+        lBuffer.append(lCollectionTableBuffer);
+        lBuffer.append(mySubmitter_Table.parseBioSampleXML(lBiosampleElement));
+        lBuffer.append(myOwner_Table.parseBioSampleXML(lBiosampleElement,
+                mySubmitter_Table,myCollection_Owner_Table,lCollectionTableBuffer));
+        lBuffer.append(myCross_Reference_Table.parseBioSampleXML(lBiosampleElement));
+        lBuffer.append(myStudy_Method_Table.parseBioSampleXML(lBiosampleElement));
+        return lBuffer.toString();
+    }
+
+    /**
+     * Builds the SQL that stores one BioProject package, or returns null
+     * when the package has no project row.
+     */
+    String bioProjectSql(Element lPackageElement) {
+        StringBuffer lProjectBuffer = myProject_Table.parseBioProjectXML(lPackageElement);
+        if(lProjectBuffer.length() == 0) {
+            return null;
+        }
+        StringBuffer lBuffer = new StringBuffer();
+        lBuffer.append(lProjectBuffer);
+        lBuffer.append(myOwner_Table.parseBioProjectXML(lPackageElement));
+        lBuffer.append(myProject_Publication_Table.parseBioProjectXML(lPackageElement));
+        return lBuffer.toString();
+    }
+
+    /**
+     * Parses each BioSample in filename and stores it, one record at a time.
+     */
+    private void parseBioSamples(String filename) throws FatalLoadException {
+        XmlRecordReader lReader = openRecords(filename, "BioSample");
+        try {
+            Element lBiosampleElement;
+            while((lBiosampleElement = nextRecord(lReader, filename)) != null) {
+                String lLabel = describe(lBiosampleElement, "id", "BioSample");
+                String lSql;
+                try {
+                    lSql = bioSampleSql(lBiosampleElement);
+                } catch (RuntimeException re) {
+                    myFailedRecords++;
+                    System.out.println("Failed to parse " + lLabel + ": " + re);
+                    continue;
+                }
+                if(lSql == null) {
                     mySkippedRecords++;
                     continue;
                 }
-                lBuffer.append(lSampleBuffer);
-                lBuffer.append(myHuman_Host_Table.parseBioSampleXML(lBiosampleElement));
-                lBuffer.append(myNon_Human_Host_Table.parseBioSampleXML(lBiosampleElement));
-                StringBuffer lCollectionTableBuffer = myCollection_Table.parseBioSampleXML(lBiosampleElement);
-                lBuffer.append(lCollectionTableBuffer);
-                lBuffer.append(mySubmitter_Table.parseBioSampleXML(lBiosampleElement));
-                lBuffer.append(myOwner_Table.parseBioSampleXML(lBiosampleElement,
-                        mySubmitter_Table,myCollection_Owner_Table,lCollectionTableBuffer));
-                lBuffer.append(myCross_Reference_Table.parseBioSampleXML(lBiosampleElement));
-                lBuffer.append(myStudy_Method_Table.parseBioSampleXML(lBiosampleElement));
-            } catch (RuntimeException re) {
-                myFailedRecords++;
-                System.out.println("Failed to parse " + lLabel + ": " + re);
-                continue;
+                executeRecord(lSql, lLabel);
             }
-            executeRecord(lBuffer.toString(), lLabel);
+        } finally {
+            closeRecords(lReader);
         }
     }
 
     /**
-     * Parses each BioProject package in the current document and stores it.
+     * Parses each BioProject package in filename and stores it, one record
+     * at a time.
      */
-    private void parseBioProjects() throws FatalLoadException {
-        if(myDocument == null) {
-            return;
-        }
-        Element lRootElement = myDocument.getDocumentElement();
-        NodeList lNodeList = lRootElement.getElementsByTagName("Package");
-        StringBuffer lBuffer = new StringBuffer();
-        for(int i = 0, n = lNodeList.getLength(); i < n;i++) {
-            Element lPackageElement = (Element)lNodeList.item(i);
-            Element lArchiveElement =
-                    (Element)lPackageElement.getElementsByTagName("ArchiveID").item(0);
-            String lLabel = describe(lArchiveElement, "id", "BioProject");
-            lBuffer.setLength(0);
-            try {
-                StringBuffer lProjectBuffer = myProject_Table.parseBioProjectXML(lPackageElement);
-                if(lProjectBuffer.length() == 0) {
+    private void parseBioProjects(String filename) throws FatalLoadException {
+        XmlRecordReader lReader = openRecords(filename, "Package");
+        try {
+            Element lPackageElement;
+            while((lPackageElement = nextRecord(lReader, filename)) != null) {
+                Element lArchiveElement =
+                        (Element)lPackageElement.getElementsByTagName("ArchiveID").item(0);
+                String lLabel = describe(lArchiveElement, "id", "BioProject");
+                String lSql;
+                try {
+                    lSql = bioProjectSql(lPackageElement);
+                } catch (RuntimeException re) {
+                    myFailedRecords++;
+                    System.out.println("Failed to parse " + lLabel + ": " + re);
+                    continue;
+                }
+                if(lSql == null) {
                     mySkippedRecords++;
                     continue;
                 }
-                lBuffer.append(lProjectBuffer);
-                lBuffer.append(myOwner_Table.parseBioProjectXML(lPackageElement));
-                lBuffer.append(myProject_Publication_Table.parseBioProjectXML(lPackageElement));
-            } catch (RuntimeException re) {
-                myFailedRecords++;
-                System.out.println("Failed to parse " + lLabel + ": " + re);
-                continue;
+                executeRecord(lSql, lLabel);
             }
-            executeRecord(lBuffer.toString(), lLabel);
+        } finally {
+            closeRecords(lReader);
         }
     }
 
@@ -304,9 +336,6 @@ public class BioSampleParser {
         System.out.println(myCollection_Table.toCreateString());
     }
     
-    public void clearDocument() {
-        myDocument=null;
-    }
     /**
      * Create all the tables via the JDBC Connection.
      */
@@ -620,16 +649,12 @@ public class BioSampleParser {
             for(int i=0;i<lNumOfBioSampleFiles;i++) {
                 String lFileName = lBioSampleFileName +i+".xml";
                 System.out.println("Parsing "+lFileName);
-                lParser.parseXmlFile(lFileName);
-                lParser.parseBioSamples();
-                lParser.clearDocument();
+                lParser.parseBioSamples(lFileName);
             }
             for(int i=0;i<lNumOfBioProjectFiles;i++) {
                 String lFileName = lBioProjectFileName +i+".xml";
                 System.out.println("Parsing "+lFileName);
-                lParser.parseXmlFile(lFileName);
-                lParser.parseBioProjects();
-                lParser.clearDocument();
+                lParser.parseBioProjects(lFileName);
             }
             lParser.parseIdMap(lBioProjectBioSampleIDMapping);
             System.out.println("Loaded " + lParser.myLoadedRecords + " records");
@@ -657,9 +682,9 @@ public class BioSampleParser {
 
     /**
      * Connects to the database, drops all existing tables,
-     * creates all necessary tables, reads a Biosample XML file into
-     * a DOM structure, and parses the DOM structure into a series of
-     * SQL statments which are used to update the database.
+     * creates all necessary tables, reads the BioSample and BioProject XML
+     * files one record at a time, and turns each record into a series of
+     * SQL statements which are used to update the database.
      * 
      * @param args the command line arguments
      */
