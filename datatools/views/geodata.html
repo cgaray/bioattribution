@@ -14,7 +14,9 @@
       <div id="listGrid"></div>
       <div id="listView"></div>
     </div>
-    <script type="text/javascript" src="http://maps.google.com/maps/api/js?key=AIzaSyDlqXBOxdhMqsx1t3pSydTLKQ3Cmg6sEgM"></script>
+    <!-- Google Maps API key: replace YOUR_GOOGLE_MAPS_API_KEY below with your own key.
+         See "Google Maps API Key" in the README for how to get and restrict one. -->
+    <script type="text/javascript" src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY"></script>
     <script>
       LABKEY.requiresExt4ClientAPI();
       LABKEY.requiresClientAPI();
@@ -163,7 +165,19 @@
         }
       }      
 
-      google.maps.event.addDomListener(window, "load", initialize);
+      // Until a real key is configured, explain how to add one instead of
+      // showing Google's generic "can't load Google Maps" error.
+      var mapsKeyMissing = document.querySelector('script[src*="key=YOUR_GOOGLE_MAPS_API_KEY"]') !== null;
+      if (mapsKeyMissing) {
+        document.getElementById("map").innerHTML = (
+          '<div style="padding:20px; border:1px solid #ccc; background:#f8f8f8">' +
+          '<b>The map needs a Google Maps API key.</b><br>' +
+          'An administrator must edit <code>datatools/views/geodata.html</code> in this module, ' +
+          'replace <code>YOUR_GOOGLE_MAPS_API_KEY</code> with their own key, and restart LabKey. ' +
+          'See "Google Maps API Key" in the project README.</div>');
+      } else {
+        google.maps.event.addDomListener(window, "load", initialize);
+      }
 
       Ext4.onReady(function() {
         /*
