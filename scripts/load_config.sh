@@ -25,5 +25,5 @@ for required in biosamplefilepath bioprojectfilepath idMapDir scriptpath javapat
     exit 1
   fi
 done
-classpath="${javapath}:${javapath}/postgresql-9.1-902.jdbc4.jar:${javapath}/xom-1.2.8.jar"
+classpath="${javapath}:${javapath}/postgresql-42.7.15.jar:${javapath}/xom-1.2.8.jar"
 unset line key value required config_file

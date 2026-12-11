@@ -15,13 +15,13 @@ Hardware requirements
 
 Software requirements
 ---------------------
-- Java (version 1.7.0_02)
+- Java 8 or newer (originally tested with 1.7.0_02; the bundled PostgreSQL JDBC driver needs Java 8+)
 - Python (version 2.7.3; the scripts also run on Python 3) with the `requests` package
 - Shell (bash)
 - Awk (version 3.1.8)
 - JavaScript
 - wget (version 1.13.4)
-- PostgreSQL (version 9.1)
+- PostgreSQL (originally tested with 9.1; the bundled JDBC driver supports PostgreSQL 8.4 and newer, including SCRAM authentication)
 
 Note: The system was tested under the software with version provided in parentheses. Other versions may or may not work.
 
@@ -74,7 +74,7 @@ The names of 3 jar files required for the project
 
 - commons-lang3-3.1.jar
 - xom-1.2.8.jar
-- postgresql-9.1-902.jdbc4.jar
+- postgresql-42.7.15.jar
 
 `scripts`
 ----------
@@ -103,8 +103,6 @@ This software was tested on a Xeon X5550 @2.67 GHz.  It requires at least 24 GB 
 
 B. Pre-requisite Postgresql
 Postgresql database needs to be installed and database needs to be created prior to running the install.py script. The username, password, server, and databasename will be needed to run the installation script. The user needs permission to create schemas and tables in the database (for example, it owns the database), and room for a second copy of the data while an update runs; superuser rights are not required, because the BioProject/BioSample mapping is now streamed from the client rather than read from a file on the database server.
-
-The bundled JDBC driver (postgresql-9.1-902) predates SCRAM password authentication, which is the default from PostgreSQL 14 onwards. On newer servers either store the user's password as MD5 (`SET password_encryption = 'md5'; ALTER USER <username> PASSWORD '...';` and use `md5` in `pg_hba.conf`) or replace the jar with a current PostgreSQL JDBC driver.
 
 C. install.py
 Run python install.py: It creates a config.properties file, builds the JAVA code, and moves the resulting class files into a biosampleparser sub-directory. Please answer the questions with results that correspond to your environment.  Note that directories entered should contain absolute paths.  The script will attempt to make directories if they are missing, but the parent directory must exist.  This is a sample run

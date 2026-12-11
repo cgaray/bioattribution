@@ -3,6 +3,7 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -141,22 +142,21 @@ public class BioSampleParser {
             mySkippedRecords++;
             return false;
         }
-        // Plain SQL savepoints: the bundled 2012 JDBC driver misreads newer
-        // server versions and refuses its own setSavepoint() API.
+        Savepoint lSavepoint;
         try {
-            myStatement.execute("SAVEPOINT bioatt_record");
+            lSavepoint = myConnection.setSavepoint();
         } catch (SQLException sqle) {
             throw new FatalLoadException("Could not create savepoint", sqle);
         }
         try {
             myStatement.execute(sql);
-            myStatement.execute("RELEASE SAVEPOINT bioatt_record");
+            myConnection.releaseSavepoint(lSavepoint);
             myLoadedRecords++;
             return true;
         } catch (SQLException sqle) {
             try {
-                myStatement.execute("ROLLBACK TO SAVEPOINT bioatt_record");
-                myStatement.execute("RELEASE SAVEPOINT bioatt_record");
+                myConnection.rollback(lSavepoint);
+                myConnection.releaseSavepoint(lSavepoint);
             } catch (SQLException rollbackError) {
                 throw new FatalLoadException("Could not roll back failed record " + recordLabel, rollbackError);
             }
