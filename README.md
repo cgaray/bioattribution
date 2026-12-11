@@ -183,15 +183,32 @@ In order to install the LabKey module, move the `datatools` directory to the `ex
 Google Maps API Key
 ===================
 
-The mapping functionality is provided by Google Maps - this requires an API key.
-While one is provided for demonstration purposes, we suggest that users request
-an API from Google using the instructions at https://developers.google.com/maps/documentation/javascript/get-api-key
+The map on the `geodata` page uses the Google Maps JavaScript API, which needs an API key.
+No key is included in this repository: each installation must use its own. Until a key is
+added, the map area shows a message explaining that a key is missing.
 
-Once you have acquired a key, please edit the following line in geodata.html in the views folder,
-replacing the demonstration key with your own.
+1. Get a key by following Google's instructions at
+   https://developers.google.com/maps/documentation/javascript/get-api-key
+   (this needs a Google Cloud project with billing enabled and the
+   Maps JavaScript API turned on).
+2. Restrict the key in the Google Cloud console, under APIs & Services > Credentials:
+   - Application restrictions: choose **Websites** and add your LabKey server's address,
+     for example `https://labkey.example.org/*`.
+   - API restrictions: choose **Restrict key** and select only **Maps JavaScript API**.
 
-```
-    <script type="text/javascript" src="http://maps.google.com/maps/api/js?key=AIzaSyDlqXBOxdhMqsx1t3pSydTLKQ3Cmg6sEgM"></script>
-```
+   A browser key is visible to anyone who opens the page, so without these restrictions
+   others could use it and the usage would be billed to you.
+3. Edit `datatools/views/geodata.html` and replace `YOUR_GOOGLE_MAPS_API_KEY` with your key
+   on this line:
+
+   ```
+   <script type="text/javascript" src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY"></script>
+   ```
+
+   If the module is already installed, make the same change in the copy under LabKey's
+   `externalModules/datatools/views/` folder, then restart LabKey.
+4. Don't commit your key. If you keep a fork of this repository, keep the edited
+   `geodata.html` out of version control, for example with
+   `git update-index --skip-worktree datatools/views/geodata.html`.
 
 ©2015 The MITRE Corporation. ALL RIGHTS RESERVED. Approved for Public Release; Distribution Unlimited. Case Number 15-0792.
