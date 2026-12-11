@@ -15,13 +15,13 @@ Hardware requirements
 
 Software requirements
 ---------------------
-- Java (version 1.7.0_02)
+- Java 8 or newer (originally tested with 1.7.0_02; the bundled PostgreSQL JDBC driver needs Java 8+)
 - Python (version 2.7.3)
 - Shell (bash)
 - Awk (version 3.1.8)
 - JavaScript
 - wget (version 1.13.4)
-- PostgreSQL (version 9.1)
+- PostgreSQL (originally tested with 9.1; the bundled JDBC driver supports PostgreSQL 8.4 and newer, including SCRAM authentication)
 
 Note: The system was tested under the software with version provided in parentheses. Other versions may or may not work.
 
@@ -74,7 +74,7 @@ The names of 3 jar files required for the project
 
 - commons-lang3-3.1.jar
 - xom-1.2.8.jar
-- postgresql-9.1-902.jdbc4.jar
+- postgresql-42.7.15.jar
 
 `scripts`
 ----------
