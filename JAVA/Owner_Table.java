@@ -93,15 +93,30 @@ public class Owner_Table extends TableSQL {
                     myRow.pullValue("fname",(Element)lFirstNameList.item(0));
                 }
                 myRow.pullAttribute("email",lContactNode,"email");
-                lBuffer.append(toInsertReturningString());
-                lBuffer.append(submitterTable.toInsertReturningString());
-                if(collectionTableBuffer.length() > 0) {
-                    lBuffer.append(collectionOwnerTable.toInsertReturningString());                                              
-                }
+                appendOwnerRow(lBuffer, submitterTable, collectionOwnerTable,
+                               collectionTableBuffer);
             }
 
         }
+        // Many samples (most EBI and DDBJ ones) have an <Owner> with only a
+        // <Name> and no <Contact>.  They still get one owner row, so the
+        // institution is not lost.
+        if(lOwnerNode != null && lContacts.getLength() == 0) {
+            appendOwnerRow(lBuffer, submitterTable, collectionOwnerTable,
+                           collectionTableBuffer);
+        }
         return lBuffer;
+    }
+
+    private void appendOwnerRow(StringBuffer buffer,
+                                Submitter_Table submitterTable,
+                                Collection_Owner_Table collectionOwnerTable,
+                                StringBuffer collectionTableBuffer) {
+        buffer.append(toInsertReturningString());
+        buffer.append(submitterTable.toInsertReturningString());
+        if(collectionTableBuffer.length() > 0) {
+            buffer.append(collectionOwnerTable.toInsertReturningString());
+        }
     }
 
     public StringBuffer parseBioProjectXML(Element bioProjectElement) {

@@ -347,6 +347,9 @@ for attempt in first second; do
     "BioProject2101" "SELECT string_agg(project_id, ',') FROM project"
   check_sql "new mappings loaded (${attempt} run)" "3" "SELECT count(*) FROM project_sample"
   check_sql "old owners are gone (${attempt} run)" "0" "SELECT count(*) FROM owner WHERE sample_id = 'BioSample1001'"
+  check_sql "owner with no contact keeps its institution (${attempt} run)" \
+    "1|European Bioinformatics Institute|EBI|true" \
+    "SELECT count(*) || '|' || max(institution) || '|' || max(institution_abbreviation) || '|' || bool_and(fname IS NULL) FROM owner WHERE sample_id = 'BioSample1101'"
   check "no staging schema left (${attempt} run)" "0" "$(staging_schema_count)"
 done
 
