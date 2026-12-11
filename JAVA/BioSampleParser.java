@@ -325,55 +325,112 @@ public class BioSampleParser {
         createTable(myStudy_Method_Table);
     }
 
-    private void lockTable(TableSQL table) throws FatalLoadException {
-        executeSchemaStatement(table.toExclusiveLockString());
-    }
-
-    /**
-     * Lock all the tables via the JDBC Connection.
-     */
-    public void lockTables() throws FatalLoadException {
-        lockTable(mySample_Table);
-        lockTable(myProject_Table);
-        lockTable(myProject_Sample_Table);
-        lockTable(myProject_Publication_Table);
-        lockTable(myOwner_Table);
-        lockTable(myCross_Reference_Table);
-        lockTable(mySubmitter_Table);
-        lockTable(myCollection_Table);
-        lockTable(myCollection_Owner_Table);
-        lockTable(myHuman_Host_Table);
-        lockTable(myNon_Human_Host_Table);
-        lockTable(myStudy_Method_Table);
-    }
-
-    private void deleteTable(TableSQL table) throws FatalLoadException {
-        executeSchemaStatement(table.toDeleteString());
-    }
-
     private void dropTable(TableSQL table) throws FatalLoadException {
         executeSchemaStatement(table.toDropString());
     }
 
+
+    // Schema the new data is loaded into before it replaces the live tables.
+    static final String STAGING_SCHEMA = "bioatt_load_staging";
+
     /**
-     * Deletes all rows from each table.  Tables that reference others are
-     * emptied first.
+     * Every table, in the order they can be dropped: tables that reference
+     * others come before the tables they reference.
      */
-    public void deleteTables() throws FatalLoadException {
-        deleteTable(myCross_Reference_Table);
-        deleteTable(mySubmitter_Table);
-        deleteTable(myCollection_Owner_Table);
-        deleteTable(myOwner_Table);
-        deleteTable(myNon_Human_Host_Table);
-        deleteTable(myHuman_Host_Table);
-        deleteTable(myCollection_Table);
-        deleteTable(myProject_Sample_Table);
-        deleteTable(myProject_Publication_Table);
-        deleteTable(myProject_Table);
-        deleteTable(myStudy_Method_Table);
-        deleteTable(mySample_Table);
+    private TableSQL[] tablesInDropOrder() {
+        return new TableSQL[] {
+            myCross_Reference_Table,
+            mySubmitter_Table,
+            myCollection_Owner_Table,
+            myOwner_Table,
+            myNon_Human_Host_Table,
+            myHuman_Host_Table,
+            myCollection_Table,
+            myProject_Publication_Table,
+            myStudy_Method_Table,
+            myProject_Sample_Table,
+            mySample_Table,
+            myProject_Table
+        };
     }
-    
+
+    static String quoteIdentifier(String name) {
+        return "\"" + name.replace("\"", "\"\"") + "\"";
+    }
+
+    private String queryString(String sql) throws FatalLoadException {
+        try {
+            java.sql.ResultSet lResult = myStatement.executeQuery(sql);
+            try {
+                lResult.next();
+                return lResult.getString(1);
+            } finally {
+                lResult.close();
+            }
+        } catch (SQLException sqle) {
+            throw new FatalLoadException("Query failed: " + sql, sqle);
+        }
+    }
+
+    private long countRows(String schema, TableSQL table) throws FatalLoadException {
+        return Long.parseLong(queryString("SELECT count(*) FROM "
+                + quoteIdentifier(schema) + "." + table.getName()));
+    }
+
+    /**
+     * Creates an empty staging schema and makes it the target of every
+     * unqualified table name used by the load.  The live tables are not
+     * touched (or locked) until swapStagingIntoLive.
+     * @return the schema that holds the live tables
+     */
+    private String startStagingLoad() throws FatalLoadException {
+        String lLiveSchema = queryString("SELECT current_schema()");
+        if(lLiveSchema == null) {
+            throw new FatalLoadException("The database user has no schema on its search_path to load into");
+        }
+        if(STAGING_SCHEMA.equals(lLiveSchema)) {
+            throw new FatalLoadException("The live schema must not be named " + STAGING_SCHEMA);
+        }
+        System.out.println("Loading into schema " + STAGING_SCHEMA + "; live tables in schema "
+                + lLiveSchema + " stay in use until the load succeeds.");
+        // A failed run's rollback already removes its staging schema; this
+        // only clears one left behind some other way.
+        executeSchemaStatement("DROP SCHEMA IF EXISTS " + STAGING_SCHEMA + " CASCADE");
+        executeSchemaStatement("CREATE SCHEMA " + STAGING_SCHEMA);
+        executeSchemaStatement("SET LOCAL search_path TO " + STAGING_SCHEMA);
+        createTables();
+        return lLiveSchema;
+    }
+
+    /**
+     * Replaces the live tables with the staging tables.  Runs in the same
+     * transaction as the load, so the old tables stay as they are unless the
+     * whole load commits.  Readers are blocked only for this step, not for
+     * the hours the load takes.
+     */
+    private void swapStagingIntoLive(String liveSchema) throws FatalLoadException {
+        long lSamples = countRows(STAGING_SCHEMA, mySample_Table);
+        long lProjects = countRows(STAGING_SCHEMA, myProject_Table);
+        System.out.println("Staged " + lSamples + " samples and " + lProjects + " projects");
+        if(lSamples == 0 || lProjects == 0) {
+            throw new FatalLoadException("The load produced no samples or no projects; "
+                    + "keeping the existing data instead of replacing it");
+        }
+        String lLive = quoteIdentifier(liveSchema);
+        for(TableSQL lTable : tablesInDropOrder()) {
+            // No CASCADE: if a view depends on a live table, the swap fails
+            // and is rolled back rather than silently dropping the view.
+            executeSchemaStatement("DROP TABLE IF EXISTS " + lLive + "." + lTable.getName());
+        }
+        for(TableSQL lTable : tablesInDropOrder()) {
+            // Moves the table's indexes and its SERIAL sequence with it.
+            executeSchemaStatement("ALTER TABLE " + STAGING_SCHEMA + "." + lTable.getName()
+                    + " SET SCHEMA " + lLive);
+        }
+        executeSchemaStatement("DROP SCHEMA " + STAGING_SCHEMA);
+        System.out.println("Replaced the live tables in schema " + liveSchema);
+    }
+
     /**
      * Drops each table defined by the parser over the JDBC Connection.
      * The bridge tables are dropped first.
@@ -470,9 +527,10 @@ public class BioSampleParser {
 
     public static void usage() {
         System.out.println("usage: BioSampleParser rebuilddb <configfile>");
-        System.out.println("       Drops all tables and re-creates all tables in the schema.");
+        System.out.println("       Drops all tables and re-creates them empty.  Deletes all data; loadnewdata does not need it.");
         System.out.println("   or: BioSampleParser loadnewdata <samplenum> <sampleprefix> <projectnum> <projectprefix> <mappath> <geomapfile> <configfile>");
-        System.out.println("       Replaces all existing data in the database with the data from the files specified.");
+        System.out.println("       Loads the files specified into new tables and, only if that succeeds,");
+        System.out.println("       replaces the existing tables with them.  On failure the existing data is kept.");
         System.out.println("where  <samplenum> is the number of XML files containing BioSample XML data");
         System.out.println("       <sampleprefix> is the absolute path and prefix of XML files containing BioSample XML data");
         System.out.println("       The files would be named <sampleprefix>0.xml thru <sampleprefix><samplenum>-1.xml");
@@ -540,9 +598,12 @@ public class BioSampleParser {
     }
 
     /**
-     * Replaces the contents of the database with the given files.  All of it
-     * happens in a single transaction, so if anything fatal goes wrong the
-     * previous data is left untouched.
+     * Replaces the contents of the database with the given files.  The data
+     * is loaded into fresh tables in a staging schema, which replace the live
+     * tables only once everything has loaded.  All of it is one transaction,
+     * so if anything fatal goes wrong (including the JVM dying) the previous
+     * data is left untouched and the staging schema disappears with the
+     * rollback.
      */
     private static void loadNewData(String[] args) throws FatalLoadException {
         int lNumOfBioSampleFiles = parseCount(args[1], "Number of BioSample files");
@@ -555,8 +616,7 @@ public class BioSampleParser {
         BioSampleParser lParser = new BioSampleParser(lGeoMapper,lProp);
         lParser.connectToDatabase();
         try {
-            lParser.lockTables();
-            lParser.deleteTables();
+            String lLiveSchema = lParser.startStagingLoad();
             for(int i=0;i<lNumOfBioSampleFiles;i++) {
                 String lFileName = lBioSampleFileName +i+".xml";
                 System.out.println("Parsing "+lFileName);
@@ -575,6 +635,7 @@ public class BioSampleParser {
             System.out.println("Loaded " + lParser.myLoadedRecords + " records");
             System.out.println("Skipped " + lParser.mySkippedRecords + " records with no usable data");
             System.out.println("Failed " + lParser.myFailedRecords + " records (see messages above)");
+            lParser.swapStagingIntoLive(lLiveSchema);
             lParser.commitAndClose();
         } finally {
             lParser.closeQuietly();

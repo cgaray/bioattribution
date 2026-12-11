@@ -7,12 +7,18 @@ count_files() {
   find "$1" -maxdepth 1 -type f -name "$2[0-9]*.xml" | wc -l
 }
 
-# Updating BioProject and BioSample records in the Database
-java -cp "${classpath}" biosampleparser.BioSampleParser rebuilddb "${scriptpath}/config.properties"
+# Updating BioProject and BioSample records in the Database.
+# loadnewdata builds the new tables in a staging schema and swaps them in only
+# if the whole load succeeds, so a failure here leaves the existing data as it
+# was.  (Do not run "rebuilddb" first: it drops the live tables immediately.)
 countbiosamples=$(count_files "${biosamplefilepath}" FtpBioSample)
 countbioprojects=$(count_files "${bioprojectfilepath}" FtpBioProject)
+if [ "${countbiosamples}" -eq 0 ] || [ "${countbioprojects}" -eq 0 ]; then
+  echo "No split BioSample or BioProject files found (did DataSplit.sh run?); leaving the database unchanged." >&2
+  exit 1
+fi
 if ! java -cp "${classpath}" biosampleparser.BioSampleParser loadnewdata "${countbiosamples}" "${biosamplefilepath}/FtpBioSample" "${countbioprojects}" "${bioprojectfilepath}/FtpBioProject" "${idMapDir}/FilteredMappedIDs.out" "${scriptpath}/geomap.tsv" "${scriptpath}/config.properties" > "${javapath}/error.out" 2>&1; then
-  echo "BioSampleParser failed; last lines of ${javapath}/error.out:" >&2
+  echo "BioSampleParser failed; the database still holds the previous data. Last lines of ${javapath}/error.out:" >&2
   tail -n 40 "${javapath}/error.out" >&2
   exit 1
 fi
