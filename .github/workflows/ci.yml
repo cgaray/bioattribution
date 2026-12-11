@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install gawk, ShellCheck and pyflakes
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gawk shellcheck pyflakes3
+
+      - name: ShellCheck
+        run: shellcheck --version && shellcheck -x scripts/*.sh tests/run_tests.sh tests/stubs/wget tests/stubs/python
+
+      - name: Awk syntax
+        run: |
+          for f in scripts/*.awk; do
+            echo "$f"
+            gawk --pretty-print=/dev/null -f "$f"
+          done
+          echo "scripts/BEGIN + scripts/END (filter.awk)"
+          cat scripts/BEGIN scripts/END | gawk --pretty-print=/dev/null -f -
+
+      - name: Python syntax and pyflakes
+        run: |
+          python3 -m py_compile scripts/*.py
+          python3 -m pyflakes scripts/*.py
+
+      - name: No Google API keys committed
+        run: |
+          if git grep -nE 'AIza[0-9A-Za-z_-]{35}'; then
+            echo "::error::A Google API key is committed. Remove it; see 'Google Maps API Key' in README.md."
+            exit 1
+          fi
+
+  test:
+    name: Parser and load tests (Java ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8 is the oldest Java the bundled JDBC driver supports; 21 is current LTS.
+        java: ['8', '21']
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway password for this job's service container only.
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - name: Create a non-superuser test database
+        # The pipeline only needs to own its database (see README), so the
+        # tests run as an ordinary role to catch anything that needs more.
+        env:
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE bioatt LOGIN PASSWORD 'bioatt'"
+          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE bioatt_test OWNER bioatt"
+
+      - name: Run tests/run_tests.sh
+        env:
+          PGUSER: bioatt
+          PGPASSWORD: bioatt
+          BIOATT_TEST_DATABASE: bioatt_test
+        run: tests/run_tests.sh

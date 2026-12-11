@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PackageSet>
+<Package>
+  <Project>
+    <Project>
+      <ProjectID>
+        <ArchiveID accession="PRJNA2101" archive="NCBI" id="2101"/>
+      </ProjectID>
+      <ProjectDescr>
+        <Title>Update project</Title>
+      </ProjectDescr>
+    </Project>
+  </Project>
+</Package>
+</PackageSet>

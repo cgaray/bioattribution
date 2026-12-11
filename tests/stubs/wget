@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Test stand-in for wget, used by tests/run_tests.sh so DataDownload.sh can run
+# without reaching NCBI.  Serves files from $BIOATT_FIXTURE_DIR instead.
+set -eu -o pipefail
+out=""
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -O) out="$2"; shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+if [ -z "$out" ] || [ -z "$url" ]; then
+  echo "wget stub: expected -O <file> <url>" >&2
+  exit 2
+fi
+echo "${url}" >> "${BIOATT_STUB_LOG:-/dev/null}"
+case "$url" in
+  */biosample/biosample_set.xml.gz) gzip -c "${BIOATT_FIXTURE_DIR}/biosample_set.xml" > "$out" ;;
+  */bioproject/bioproject.xml) cp "${BIOATT_FIXTURE_DIR}/bioproject.xml" "$out" ;;
+  *) echo "wget stub: no fixture for ${url}" >&2; exit 8 ;;
+esac

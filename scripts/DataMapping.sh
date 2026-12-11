@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eux -o pipefail
+# shellcheck source=load_config.sh
 . "$(dirname "$0")/load_config.sh"
 
 rm -f "${idMapDir}"/*appedIDs.out

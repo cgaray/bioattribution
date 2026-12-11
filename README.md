@@ -150,6 +150,17 @@ II. After these paths have been configured, and the java code has been compiled,
 Updates are safe to fail: DataUpdate.sh loads the new data into a temporary `bioatt_load_staging` schema and only replaces the existing tables once the whole load has succeeded, all in one transaction. If anything fails (a bad download, a crash, a lost connection, or a load that produced no samples), the database keeps the previous data and stays readable throughout the load. Do not run `BioSampleParser rebuilddb` as part of an update: it drops the existing tables straight away.
 Note: The Java parser streams each XML file one BioSample or BioProject record at a time, so the size of the files made by DataSplit.sh (the maxRecords setting) no longer affects memory use. Earlier versions loaded each whole file into memory and could fail with an OutOfMemoryError on large files.
 
+Tests
+-----
+`tests/run_tests.sh` builds the parser and runs the real pipeline scripts against small synthetic BioSample and BioProject files in `tests/fixtures/`, then checks what ended up in PostgreSQL. NCBI is never contacted: `tests/stubs/` stands in for `wget` and for the E-utilities call in `DataMapping.sh`. It checks that records with quotes, backslashes, `&`, `<` and empty elements load correctly, that a record whose SQL fails is skipped on its own, that mappings to unknown projects or samples are skipped, and that a failed update (bad XML, no projects, no files, a missing mapping file, a view on a live table) leaves the existing data untouched.
+
+The tests drop every table in the database they use, so they only run against a database you name:
+
+    createdb bioatt_test
+    BIOATT_TEST_DATABASE=bioatt_test PGHOST=localhost PGUSER=you PGPASSWORD=... tests/run_tests.sh
+
+GitHub Actions (`.github/workflows/ci.yml`) runs these tests on Java 8 and 21 against PostgreSQL 16, and lints the shell, awk and Python scripts, on every pull request and every push to master.
+
 Connecting LabKey to Postgres
 -----------------------------
 The LabKey project provides [instructions](https://www.labkey.org/wiki/home/Documentation/page.view?name=externalPostgresql&_docid=wiki%3A97d16462-c1dc-102e-bae9-987439a6cbac) that will allow you to connect LabKey to the PostgreSQL database that is generated with the provided Java program.  	
