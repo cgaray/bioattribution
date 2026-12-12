@@ -3,13 +3,25 @@
 Usage: python mapBioSampleBioProjectIDs.py <idMapDir> <scriptpath>
 Reads <idMapDir>/PRJNA_parsedID.out and writes <idMapDir>/MappedIDs.out and
 <scriptpath>/BioSampleIDs.out.
+
+elink takes about 0.1 s of server time per BioProject, so with over a million
+projects one request at a time would take more than a day.  Several requests
+therefore run at once, while the rate at which they start stays within NCBI's
+limit: 3 per second, or 10 per second with an API key.
+
+Environment variables (all optional):
+  NCBI_API_KEY        your NCBI API key, which raises the rate limit
+  NCBI_EMAIL          a contact address NCBI can use if the job causes problems
+  BIOATT_ELINK_WORKERS  requests in flight at once (default 10)
 """
 from __future__ import print_function
 
 import os
 import sys
+import threading
 import time
 import xml.dom.minidom
+from multiprocessing.pool import ThreadPool
 from xml.parsers.expat import ExpatError
 
 import requests
@@ -17,8 +29,32 @@ import requests
 ELINK_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi"
 BATCH_SIZE = 200
 MAX_ATTEMPTS = 4
-# NCBI allows at most 3 requests per second without an API key.
-REQUEST_INTERVAL = 0.4
+DEFAULT_WORKERS = 10
+API_KEY = os.environ.get("NCBI_API_KEY", "").strip()
+EMAIL = os.environ.get("NCBI_EMAIL", "").strip()
+# NCBI allows at most 3 requests per second without an API key and 10 with
+# one.  Stay a little under the limit.
+REQUEST_INTERVAL = 0.11 if API_KEY else 0.35
+
+
+class RateLimiter(object):
+    """Spaces out the start of requests made from several threads."""
+
+    def __init__(self, interval):
+        self.interval = interval
+        self.lock = threading.Lock()
+        self.next_start = 0.0
+
+    def wait(self):
+        with self.lock:
+            now = time.time()
+            start = max(now, self.next_start)
+            self.next_start = start + self.interval
+        if start > now:
+            time.sleep(start - now)
+
+
+RATE_LIMITER = RateLimiter(REQUEST_INTERVAL)
 
 
 def batch(iterable, n=1):
@@ -36,9 +72,14 @@ def strip_quotes(path):
 
 def fetch_links(id_batch):
     """Return the elink XML for one batch of BioProject IDs, retrying on failure."""
-    params = [("dbfrom", "bioproject"), ("db", "biosample")]
+    params = [("dbfrom", "bioproject"), ("db", "biosample"), ("tool", "bioattribution")]
+    if API_KEY:
+        params.append(("api_key", API_KEY))
+    if EMAIL:
+        params.append(("email", EMAIL))
     params.extend(("id", index) for index in id_batch)
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        RATE_LIMITER.wait()
         try:
             response = requests.post(ELINK_URL, data=params, timeout=120)
             if response.status_code == 200:
@@ -52,52 +93,98 @@ def fetch_links(id_batch):
     return None
 
 
+def parse_links(text):
+    """Return the (BioProject id, BioSample id) pairs in one elink response,
+    or None if the response is not valid XML."""
+    try:
+        dom = xml.dom.minidom.parseString(text.encode('utf-8'))
+    except ExpatError:
+        return None
+    pairs = []
+    for link_set in dom.getElementsByTagName('LinkSet'):
+        id_list = link_set.getElementsByTagName('IdList')
+        if not id_list:
+            continue
+        id_nodes = id_list[0].getElementsByTagName('Id')
+        if not id_nodes or id_nodes[0].firstChild is None:
+            continue
+        bioproject_id = id_nodes[0].firstChild.nodeValue.strip()
+        seen_ids = set()
+        for link in link_set.getElementsByTagName('Link'):
+            link_ids = link.getElementsByTagName('Id')
+            if not link_ids or link_ids[0].firstChild is None:
+                continue
+            biosample_id = link_ids[0].firstChild.nodeValue.strip()
+            if biosample_id in seen_ids:
+                continue
+            seen_ids.add(biosample_id)
+            pairs.append((bioproject_id, biosample_id))
+    dom.unlink()
+    return pairs
+
+
+def map_batch(id_batch):
+    """Fetch and parse one batch.  Returns (id_batch, pairs or None, reason)."""
+    text = fetch_links(id_batch)
+    if text is None:
+        return id_batch, None, "Giving up on BioProject batch starting at "
+    pairs = parse_links(text)
+    if pairs is None:
+        return id_batch, None, "Unparseable elink response for batch starting at "
+    return id_batch, pairs, None
+
+
+def worker_count():
+    value = os.environ.get("BIOATT_ELINK_WORKERS", "").strip()
+    if not value:
+        return DEFAULT_WORKERS
+    try:
+        count = int(value)
+    except ValueError:
+        count = 0
+    if count < 1:
+        print("BIOATT_ELINK_WORKERS must be a positive integer, not " + repr(value),
+              file=sys.stderr)
+        sys.exit(2)
+    return count
+
+
 def main():
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     mappath = strip_quotes(sys.argv[1])
     scriptpath = strip_quotes(sys.argv[2])
+    workers = worker_count()
 
     with open(os.path.join(mappath, 'PRJNA_parsedID.out')) as index_file:
         xml_index = [line.strip() for line in index_file if line.strip()]
+    batches = list(batch(xml_index, BATCH_SIZE))
+    print("Mapping %d BioProjects in %d batches, %d at a time" %
+          (len(xml_index), len(batches), workers), file=sys.stderr)
 
     failed_batches = 0
-    with open(os.path.join(mappath, 'MappedIDs.out'), 'w') as outfile, \
-            open(os.path.join(scriptpath, 'BioSampleIDs.out'), 'w') as biosample_out:
-        for id_batch in batch(xml_index, BATCH_SIZE):
-            text = fetch_links(id_batch)
-            time.sleep(REQUEST_INTERVAL)
-            if text is None:
-                failed_batches += 1
-                print("Giving up on BioProject batch starting at " + id_batch[0], file=sys.stderr)
-                continue
-            try:
-                dom = xml.dom.minidom.parseString(text.encode('utf-8'))
-            except ExpatError:
-                failed_batches += 1
-                print("Unparseable elink response for batch starting at " + id_batch[0],
-                      file=sys.stderr)
-                continue
-            for link_set in dom.getElementsByTagName('LinkSet'):
-                id_list = link_set.getElementsByTagName('IdList')
-                if not id_list:
-                    continue
-                id_nodes = id_list[0].getElementsByTagName('Id')
-                if not id_nodes or id_nodes[0].firstChild is None:
-                    continue
-                bioproject_id = id_nodes[0].firstChild.nodeValue.strip()
-                seen_ids = set()
-                for link in link_set.getElementsByTagName('Link'):
-                    link_ids = link.getElementsByTagName('Id')
-                    if not link_ids or link_ids[0].firstChild is None:
-                        continue
-                    biosample_id = link_ids[0].firstChild.nodeValue.strip()
-                    if biosample_id in seen_ids:
-                        continue
-                    seen_ids.add(biosample_id)
-                    outfile.write("BioProject" + bioproject_id + "\tBioSample" + biosample_id + "\n")
-                    biosample_out.write(biosample_id + "\n")
+    started = time.time()
+    pool = ThreadPool(workers)
+    try:
+        with open(os.path.join(mappath, 'MappedIDs.out'), 'w') as outfile, \
+                open(os.path.join(scriptpath, 'BioSampleIDs.out'), 'w') as biosample_out:
+            # imap returns the results in batch order, so the output is the
+            # same as when the batches ran one after another.
+            for done, (id_batch, pairs, reason) in enumerate(pool.imap(map_batch, batches), 1):
+                if pairs is None:
+                    failed_batches += 1
+                    print(reason + id_batch[0], file=sys.stderr)
+                else:
+                    for bioproject_id, biosample_id in pairs:
+                        outfile.write("BioProject" + bioproject_id + "\tBioSample" + biosample_id + "\n")
+                        biosample_out.write(biosample_id + "\n")
+                if done % 100 == 0 or done == len(batches):
+                    print("%d of %d batches done after %d s" %
+                          (done, len(batches), time.time() - started), file=sys.stderr)
+    finally:
+        pool.close()
+        pool.join()
 
     if failed_batches:
         print("%d batch(es) could not be mapped" % failed_batches, file=sys.stderr)
