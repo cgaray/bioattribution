@@ -11,7 +11,18 @@ import java.util.Hashtable;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.util.Properties;
+import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.postgresql.PGConnection;
+import org.postgresql.copy.CopyManager;
 
 /**
  * 
@@ -103,6 +114,18 @@ public class BioSampleParser {
             super(message);
         }
     }
+
+    // Records stored with one COPY per table per batch.  A batch that fails
+    // (a duplicate id, a value PostgreSQL rejects) is rolled back and its
+    // records are stored one at a time with INSERTs, as before, so a bad
+    // record still only loses itself.
+    static final int COPY_BATCH_RECORDS = 5000;
+    private RowCollector myCollector;
+    private final List<ParsedRecord> myBatch = new ArrayList<ParsedRecord>();
+    // Last SERIAL id used per table, kept in step with the tables' sequences.
+    // Keyed by table name.
+    private final Map<String, Long> myLastIds = new HashMap<String, Long>();
+    private final Map<String, String> myTablesByReference = new HashMap<String, String>();
 
     // Per-run counters, reported at the end of a load.
     private int myLoadedRecords;
@@ -221,63 +244,325 @@ public class BioSampleParser {
         return lBuffer.toString();
     }
 
-    /**
-     * Parses each BioSample in filename and stores it, one record at a time.
-     */
-    private void parseBioSamples(String filename) throws FatalLoadException {
-        XmlRecordReader lReader = openRecords(filename, "BioSample");
-        try {
-            Element lBiosampleElement;
-            while((lBiosampleElement = nextRecord(lReader, filename)) != null) {
-                String lLabel = describe(lBiosampleElement, "id", "BioSample");
-                String lSql;
-                try {
-                    lSql = bioSampleSql(lBiosampleElement);
-                } catch (RuntimeException re) {
-                    myFailedRecords++;
-                    System.out.println("Failed to parse " + lLabel + ": " + re);
-                    continue;
-                }
-                if(lSql == null) {
-                    mySkippedRecords++;
-                    continue;
-                }
-                executeRecord(lSql, lLabel);
-            }
-        } finally {
-            closeRecords(lReader);
+    /** What parsing one record produced. */
+    static final class ParsedRecord {
+        static final int STORE = 0, SKIP = 1, FAIL = 2;
+        final int myKind;
+        final String myLabel;
+        final List<RowCollector.Row> myRows;
+        final String myMessage;
+        ParsedRecord(int kind, String label, List<RowCollector.Row> rows, String message) {
+            myKind = kind;
+            myLabel = label;
+            myRows = rows;
+            myMessage = message;
         }
     }
 
     /**
-     * Parses each BioProject package in filename and stores it, one record
-     * at a time.
+     * Parses every record in one split file into rows, without touching the
+     * database.  Each worker thread has a parser of its own, because the
+     * table classes keep the record being parsed in fields.
      */
-    private void parseBioProjects(String filename) throws FatalLoadException {
-        XmlRecordReader lReader = openRecords(filename, "Package");
+    List<ParsedRecord> parseFile(String filename, boolean projects) throws FatalLoadException {
+        if(myCollector == null) {
+            myCollector = new RowCollector();
+            setCollector(myCollector);
+        }
+        List<ParsedRecord> lResults = new ArrayList<ParsedRecord>();
+        XmlRecordReader lReader = openRecords(filename, projects ? "Package" : "BioSample");
         try {
-            Element lPackageElement;
-            while((lPackageElement = nextRecord(lReader, filename)) != null) {
-                Element lArchiveElement =
-                        (Element)lPackageElement.getElementsByTagName("ArchiveID").item(0);
-                String lLabel = describe(lArchiveElement, "id", "BioProject");
+            Element lElement;
+            while((lElement = nextRecord(lReader, filename)) != null) {
+                String lLabel;
+                if(projects) {
+                    Element lArchiveElement =
+                            (Element)lElement.getElementsByTagName("ArchiveID").item(0);
+                    lLabel = describe(lArchiveElement, "id", "BioProject");
+                } else {
+                    lLabel = describe(lElement, "id", "BioSample");
+                }
+                myCollector.clear();
                 String lSql;
                 try {
-                    lSql = bioProjectSql(lPackageElement);
+                    lSql = projects ? bioProjectSql(lElement) : bioSampleSql(lElement);
                 } catch (RuntimeException re) {
-                    myFailedRecords++;
-                    System.out.println("Failed to parse " + lLabel + ": " + re);
+                    lResults.add(new ParsedRecord(ParsedRecord.FAIL, lLabel, null,
+                            "Failed to parse " + lLabel + ": " + re));
                     continue;
                 }
                 if(lSql == null) {
-                    mySkippedRecords++;
+                    lResults.add(new ParsedRecord(ParsedRecord.SKIP, lLabel, null, null));
                     continue;
                 }
-                executeRecord(lSql, lLabel);
+                lResults.add(new ParsedRecord(ParsedRecord.STORE, lLabel,
+                        new ArrayList<RowCollector.Row>(myCollector.rows()), null));
             }
         } finally {
             closeRecords(lReader);
+            myCollector.clear();
         }
+        return lResults;
+    }
+
+    /** How many threads parse XML while the main thread writes to the database. */
+    static int parserThreads() {
+        String lValue = System.getenv("BIOATT_PARSER_THREADS");
+        if(lValue != null && lValue.trim().length() > 0) {
+            try {
+                int lThreads = Integer.parseInt(lValue.trim());
+                if(lThreads >= 1) {
+                    return lThreads;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+            System.out.println("Ignoring BIOATT_PARSER_THREADS=" + lValue + "; it must be a positive integer");
+        }
+        return Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() - 1));
+    }
+
+    /**
+     * Parses the files on worker threads, several at a time, and stores
+     * their records here in file order, so the result is the same as
+     * parsing them one after another.
+     */
+    private void parseAndStore(List<String> files, final boolean projects,
+                               final Hashtable<String,String> geoMapper)
+            throws FatalLoadException {
+        final int lThreads = parserThreads();
+        ExecutorService lPool = Executors.newFixedThreadPool(lThreads);
+        final ThreadLocal<BioSampleParser> lParsers = new ThreadLocal<BioSampleParser>() {
+            @Override protected BioSampleParser initialValue() {
+                return new BioSampleParser(geoMapper, myProperties);
+            }
+        };
+        try {
+            List<Future<List<ParsedRecord>>> lQueue = new ArrayList<Future<List<ParsedRecord>>>();
+            int lNext = 0;
+            for(int i=0;i<files.size();i++) {
+                // Keep a few files parsed ahead, but not the whole download.
+                while(lNext < files.size() && lNext < i + 2 * lThreads) {
+                    final String lFile = files.get(lNext);
+                    lQueue.add(lPool.submit(new Callable<List<ParsedRecord>>() {
+                        public List<ParsedRecord> call() throws FatalLoadException {
+                            return lParsers.get().parseFile(lFile, projects);
+                        }
+                    }));
+                    lNext++;
+                }
+                System.out.println("Parsing " + files.get(i));
+                List<ParsedRecord> lRecords;
+                try {
+                    lRecords = lQueue.get(i).get();
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new FatalLoadException("Interrupted while parsing " + files.get(i), ie);
+                } catch (ExecutionException ee) {
+                    if(ee.getCause() instanceof FatalLoadException) {
+                        throw (FatalLoadException)ee.getCause();
+                    }
+                    throw new FatalLoadException("Parsing " + files.get(i) + " failed", ee.getCause());
+                }
+                lQueue.set(i, null);
+                for(ParsedRecord lRecord : lRecords) {
+                    if(lRecord.myKind == ParsedRecord.FAIL) {
+                        myFailedRecords++;
+                        System.out.println(lRecord.myMessage);
+                    } else if(lRecord.myKind == ParsedRecord.SKIP) {
+                        mySkippedRecords++;
+                    } else {
+                        addToBatch(lRecord);
+                    }
+                }
+            }
+            flushBatch();
+        } finally {
+            lPool.shutdownNow();
+        }
+    }
+
+    /**
+     * Sends the table classes' rows to a RowCollector instead of building
+     * INSERT statements (collector null: back to INSERTs).
+     */
+    private void setCollector(RowCollector collector) {
+        for(TableSQL lTable : tablesInDropOrder()) {
+            lTable.setCollector(collector);
+        }
+    }
+
+    /**
+     * Starts loading with COPY.  SERIAL ids are counted here, starting from
+     * the sequences' current state.
+     */
+    private void startCopyLoad() throws FatalLoadException {
+        for(TableSQL lTable : tablesInDropOrder()) {
+            myLastIds.put(lTable.getName(), Long.valueOf(0));
+            if(lTable.getSerialSequenceName() != null) {
+                myTablesByReference.put(lTable.toReferencePrimaryKeyVariable(), lTable.getName());
+            }
+        }
+        readSequences();
+    }
+
+    /** Sets myLastIds from the tables' sequences. */
+    private void readSequences() throws FatalLoadException {
+        for(TableSQL lTable : tablesInDropOrder()) {
+            String lSequence = lTable.getSerialSequenceName();
+            if(lSequence != null) {
+                String lLast = queryString("SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END FROM "
+                        + lSequence);
+                myLastIds.put(lTable.getName(), Long.valueOf(lLast));
+            }
+        }
+    }
+
+    /** Moves the tables' sequences to myLastIds. */
+    private void writeSequences() throws FatalLoadException {
+        for(TableSQL lTable : tablesInDropOrder()) {
+            String lSequence = lTable.getSerialSequenceName();
+            if(lSequence != null) {
+                long lLast = myLastIds.get(lTable.getName()).longValue();
+                // setval(seq, 1, false) makes the next nextval return 1.
+                queryString(lLast > 0
+                        ? "SELECT setval('" + lSequence + "', " + lLast + ", true)"
+                        : "SELECT setval('" + lSequence + "', 1, false)");
+            }
+        }
+    }
+
+    /** Queues one parsed record; the batch is written once it is full. */
+    private void addToBatch(ParsedRecord record) throws FatalLoadException {
+        myBatch.add(record);
+        if(myBatch.size() >= COPY_BATCH_RECORDS) {
+            flushBatch();
+        }
+    }
+
+    /**
+     * Writes the queued records with one COPY per table, parent tables
+     * first.  If anything in the batch is rejected, the batch is rolled back
+     * and its records are stored one by one, so only the bad record fails.
+     */
+    private void flushBatch() throws FatalLoadException {
+        if(myBatch.isEmpty()) {
+            return;
+        }
+        Map<String, Long> lIdsBefore = new HashMap<String, Long>(myLastIds);
+        boolean lStored = false;
+        RowCollector.CopyBatch lBatch = new RowCollector.CopyBatch(myLastIds, myTablesByReference);
+        boolean lBuilt;
+        try {
+            for(ParsedRecord lRecord : myBatch) {
+                for(RowCollector.Row lRow : lRecord.myRows) {
+                    lBatch.add(lRow);
+                }
+            }
+            lBuilt = true;
+        } catch (RuntimeException re) {
+            System.out.println("A batch of " + myBatch.size() + " records could not be prepared for COPY ("
+                    + re.getMessage() + "); storing them one at a time");
+            lBuilt = false;
+        }
+        if(lBuilt) {
+            Savepoint lSavepoint;
+            try {
+                lSavepoint = myConnection.setSavepoint();
+            } catch (SQLException sqle) {
+                throw new FatalLoadException("Could not create savepoint", sqle);
+            }
+            try {
+                CopyManager lCopy = ((PGConnection)myConnection).getCopyAPI();
+                TableSQL[] lOrder = tablesInDropOrder();
+                for(int t=lOrder.length-1;t>=0;t--) {
+                    StringBuilder lData = lBatch.myData.get(lOrder[t].getName());
+                    if(lData != null) {
+                        lCopy.copyIn(copyStatement(lOrder[t]), new StringReader(lData.toString()));
+                    }
+                }
+                myConnection.releaseSavepoint(lSavepoint);
+                lStored = true;
+            } catch (SQLException sqle) {
+                System.out.println("A batch of " + myBatch.size() + " records was rejected ("
+                        + sqle.getMessage().replace('\n', ' ') + "); storing them one at a time");
+                try {
+                    myConnection.rollback(lSavepoint);
+                    myConnection.releaseSavepoint(lSavepoint);
+                } catch (SQLException rollbackError) {
+                    throw new FatalLoadException("Could not roll back failed batch", rollbackError);
+                }
+            } catch (IOException ioe) {
+                throw new FatalLoadException("COPY failed", ioe);
+            }
+        }
+        if(lStored) {
+            myLoadedRecords += myBatch.size();
+        } else {
+            myLastIds.clear();
+            myLastIds.putAll(lIdsBefore);
+            storeOneByOne();
+        }
+        myBatch.clear();
+    }
+
+    /**
+     * Stores the queued records one at a time with the INSERT statements
+     * the table classes write, using the sequences for SERIAL ids, exactly
+     * as a load without COPY does.
+     */
+    private void storeOneByOne() throws FatalLoadException {
+        writeSequences();
+        for(ParsedRecord lRecord : myBatch) {
+            StringBuilder lSql = new StringBuilder();
+            for(RowCollector.Row lRow : lRecord.myRows) {
+                lSql.append(insertStatement(lRow));
+            }
+            executeRecord(lSql.toString(), lRecord.myLabel);
+        }
+        readSequences();
+    }
+
+    /**
+     * The INSERT statement TableSQL.toInsertReturningString writes for a row.
+     */
+    static String insertStatement(RowCollector.Row row) {
+        List<TableColumn> lColumns = row.myTable.getColumns();
+        StringBuilder lSql = new StringBuilder("INSERT INTO ");
+        lSql.append(row.myTable.getName()).append(" (");
+        for(int i=0;i<lColumns.size();i++) {
+            if(i > 0) {
+                lSql.append(",");
+            }
+            lSql.append(lColumns.get(i).getName());
+        }
+        lSql.append(") VALUES\n(");
+        for(int i=0;i<row.myFields.length;i++) {
+            if(i > 0) {
+                lSql.append(", ");
+            }
+            Object lField = row.myFields[i];
+            if(lField instanceof RowCollector.Reference) {
+                lSql.append(((RowCollector.Reference)lField).myExpression);
+            } else if(lField != null) {
+                lSql.append("E'").append(TableRow.escapeValue((String)lField)).append("'");
+            } else {
+                lSql.append("DEFAULT");
+            }
+        }
+        return lSql.append(");\n").toString();
+    }
+
+    private static String copyStatement(TableSQL table) {
+        StringBuilder lSql = new StringBuilder("COPY ");
+        lSql.append(table.getName()).append(" (");
+        List<TableColumn> lColumns = table.getColumns();
+        for(int i=0;i<lColumns.size();i++) {
+            if(i > 0) {
+                lSql.append(", ");
+            }
+            lSql.append(lColumns.get(i).getName());
+        }
+        return lSql.append(") FROM STDIN").toString();
     }
 
     /**
@@ -323,6 +608,26 @@ public class BioSampleParser {
 
     private void createTable(TableSQL table) throws FatalLoadException {
         executeSchemaStatement(table.toCreateString());
+    }
+
+    /**
+     * Creates every table without its foreign key indexes; createIndexes
+     * adds them after the bulk load.
+     */
+    private void createTablesWithoutIndexes() throws FatalLoadException {
+        TableSQL[] lOrder = tablesInDropOrder();
+        for(int t=lOrder.length-1;t>=0;t--) {
+            executeSchemaStatement(lOrder[t].toCreateTableString());
+        }
+    }
+
+    private void createIndexes() throws FatalLoadException {
+        for(TableSQL lTable : tablesInDropOrder()) {
+            String lSql = lTable.toCreateIndexString();
+            if(lSql.length() > 0) {
+                executeSchemaStatement(lSql);
+            }
+        }
     }
 
     /**
@@ -427,7 +732,8 @@ public class BioSampleParser {
         executeSchemaStatement("DROP SCHEMA IF EXISTS " + STAGING_SCHEMA + " CASCADE");
         executeSchemaStatement("CREATE SCHEMA " + STAGING_SCHEMA);
         executeSchemaStatement("SET LOCAL search_path TO " + STAGING_SCHEMA);
-        createTables();
+        createTablesWithoutIndexes();
+        startCopyLoad();
         return lLiveSchema;
     }
 
@@ -646,16 +952,20 @@ public class BioSampleParser {
         lParser.connectToDatabase();
         try {
             String lLiveSchema = lParser.startStagingLoad();
+            List<String> lSampleFiles = new ArrayList<String>();
             for(int i=0;i<lNumOfBioSampleFiles;i++) {
-                String lFileName = lBioSampleFileName +i+".xml";
-                System.out.println("Parsing "+lFileName);
-                lParser.parseBioSamples(lFileName);
+                lSampleFiles.add(lBioSampleFileName +i+".xml");
             }
+            List<String> lProjectFiles = new ArrayList<String>();
             for(int i=0;i<lNumOfBioProjectFiles;i++) {
-                String lFileName = lBioProjectFileName +i+".xml";
-                System.out.println("Parsing "+lFileName);
-                lParser.parseBioProjects(lFileName);
+                lProjectFiles.add(lBioProjectFileName +i+".xml");
             }
+            System.out.println("Parsing with " + parserThreads() + " thread(s)");
+            lParser.parseAndStore(lSampleFiles, false, lGeoMapper);
+            lParser.parseAndStore(lProjectFiles, true, lGeoMapper);
+            // Leave the sequences where INSERTs would have left them.
+            lParser.writeSequences();
+            lParser.createIndexes();
             lParser.parseIdMap(lBioProjectBioSampleIDMapping);
             System.out.println("Loaded " + lParser.myLoadedRecords + " records");
             System.out.println("Skipped " + lParser.mySkippedRecords + " records with no usable data");

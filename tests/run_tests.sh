@@ -205,6 +205,8 @@ check "DataMapping.sh passes on the elink pairs for the loader to filter" "1" \
   "$(grep -c 'BioSample9999' "${work}/idmap/FilteredMappedIDs.out")"
 check "parser reports the failed record" "1" "$(grep -c '^Failed to store BioSample 1005' "${work}/JAVA/error.out")"
 check "parser reports 1 failed record in total" "Failed 1 records (see messages above)" "$(grep '^Failed [0-9]' "${work}/JAVA/error.out")"
+check "the COPY batch holding the failing record is redone one record at a time" "1" \
+  "$(grep -c '^A batch of .* records was rejected' "${work}/JAVA/error.out")"
 check "parser reports 2 skipped records (empty sample, package without ArchiveID)" \
   "Skipped 2 records with no usable data" "$(grep '^Skipped ' "${work}/JAVA/error.out")"
 
@@ -234,6 +236,13 @@ check_sql "owner name with R&D" \
   "Smith R&D Labs" "SELECT string_agg(institution, ',') FROM owner WHERE sample_id = 'BioSample1004'"
 check_sql "no owner row for a sample without <Owner>" \
   "0" "SELECT count(*) FROM owner WHERE sample_id = 'BioSample1002'"
+check_sql "every submitter row points at the owner row of its own sample" \
+  "0" "SELECT count(*) FROM submitter s LEFT JOIN owner o ON o.owner_id = s.owner_id AND o.sample_id = s.sample_id WHERE o.owner_id IS NULL"
+check_sql "the owner sequence continues after the highest owner id" \
+  "yes" "SELECT CASE WHEN last_value >= (SELECT max(owner_id) FROM owner) THEN 'yes' ELSE 'no' END FROM owner_owner_id_seq"
+check_sql "foreign key indexes are built after the load" \
+  "submitter_owner_id_idx submitter_sample_id_idx" \
+  "SELECT string_agg(indexname, ' ' ORDER BY indexname) FROM pg_indexes WHERE tablename = 'submitter' AND indexname LIKE '%_idx'"
 check_sql "geo_loc_name is normalized through geomap.tsv" \
   "USA: Boston|Boston, Massachusetts, United States of America|2014" \
   "SELECT geo_loc_name || '|' || geo_loc_name_mod || '|' || collection_year FROM collection WHERE sample_id = 'BioSample1001'"

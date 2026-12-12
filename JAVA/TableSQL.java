@@ -10,6 +10,8 @@ public class TableSQL {
     private String myTableName;
     private ArrayList<TableColumn> myColumns;
     private ArrayList<TableRow> myRows;
+    // When set, the rows are handed to it instead of being turned into SQL.
+    private RowCollector myCollector;
     
     public TableSQL(String name) {
         myTableName = name;
@@ -17,6 +19,18 @@ public class TableSQL {
         myRows = new ArrayList<TableRow>();
     }
 
+
+    /**
+     * setCollector.  While a collector is set, toInsertReturningString hands
+     * the rows to it (for a COPY) instead of writing INSERT statements.
+     */
+    public void setCollector(RowCollector collector) {
+        myCollector = collector;
+    }
+
+    public ArrayList<TableColumn> getColumns() {
+        return myColumns;
+    }
 
     /**
      * addRow. Adds another row to the current table
@@ -152,6 +166,15 @@ public class TableSQL {
      * @return  SQL to create the table
      */
     public String toCreateString() {
+        return toCreateTableString() + toCreateIndexString();
+    }
+
+    /**
+     * toCreateTableString.  Returns SQL to create the table without the
+     * indexes on its foreign key columns, so that they can be built once
+     * after a bulk load instead of being updated row by row.
+     */
+    public String toCreateTableString() {
         StringBuffer lBuffer = new StringBuffer();
         lBuffer.append("CREATE TABLE ");
         lBuffer.append(myTableName);
@@ -166,8 +189,17 @@ public class TableSQL {
         lColumn = myColumns.get(c);
         lBuffer.append(lColumn.toCreateString());
         lBuffer.append("\n);");
-        
-        for(c=0;c<myColumns.size();c++) {
+        return lBuffer.toString();
+    }
+
+    /**
+     * toCreateIndexString.  Returns SQL to index the table's foreign key
+     * columns (empty if it has none).
+     */
+    public String toCreateIndexString() {
+        StringBuffer lBuffer = new StringBuffer();
+        TableColumn lColumn;
+        for(int c=0;c<myColumns.size();c++) {
             lColumn = myColumns.get(c);
             if(lColumn.isForeignKey()) {
                 lBuffer.append("CREATE INDEX ");
@@ -221,6 +253,18 @@ public class TableSQL {
     
 
     /**
+     * getSerialSequenceName.  Returns the name of the sequence behind the
+     * table's SERIAL primary key, or null if the key is not SERIAL.
+     */
+    public String getSerialSequenceName() {
+        TableColumn lPrimary = getPrimaryColumn();
+        if(lPrimary == null || !lPrimary.isAutoIncrement()) {
+            return null;
+        }
+        return myTableName.toLowerCase() + "_" + lPrimary.getName().toLowerCase() + "_seq";
+    }
+
+    /**
      * toReferencePrimaryKeyVariable.  Returns a reference to the primary key
      * @return  A reference to the value of the primary key
      */
@@ -253,6 +297,15 @@ public class TableSQL {
      */
     public StringBuffer toInsertReturningString() {
         StringBuffer lBuffer = new StringBuffer();
+        if(myCollector != null) {
+            // Callers only test whether the result is empty, so hand back a
+            // placeholder that is empty exactly when the SQL would be.
+            for(TableRow lRow : myRows) {
+                myCollector.add(this, lRow.toCopyFields());
+                lBuffer.append(RowCollector.PLACEHOLDER);
+            }
+            return lBuffer;
+        }
         if(myRows.size()>0) {
             lBuffer.append("INSERT INTO ");
             lBuffer.append(myTableName);
