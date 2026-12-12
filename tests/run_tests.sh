@@ -200,6 +200,12 @@ else
   show_log upload
 fi
 check "both NCBI files were requested" "2" "$(wc -l < "${BIOATT_STUB_LOG}" | tr -d ' ')"
+check "the BioSample download stays compressed" "yes no" \
+  "$([ -f "${work}/biosample/biosample_set.xml.gz" ] && echo yes || echo no) $([ -f "${work}/biosample/biosample_set.xml" ] && echo yes || echo no)"
+check "no partial downloads are left behind" "0" \
+  "$(find "${work}/biosample" "${work}/bioproject" -name '*.part' | wc -l | tr -d ' ')"
+check "DataSplit.sh splits the compressed download" "5" \
+  "$(cat "${work}"/biosample/FtpBioSample[0-9]*.xml | grep -c '<BioSample ')"
 check "DataMapping.sh extracts the BioProject ids" "2001 2002 " "$(tr '\n' ' ' < "${work}/idmap/PRJNA_parsedID.out")"
 check "DataMapping.sh passes on the elink pairs for the loader to filter" "1" \
   "$(grep -c 'BioSample9999' "${work}/idmap/FilteredMappedIDs.out")"

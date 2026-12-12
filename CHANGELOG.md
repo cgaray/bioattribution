@@ -16,6 +16,15 @@ way the scripts are run that needs action from an existing installation.
 - `DataMapping.sh` needs only `bioproject.xml`. It no longer reads the whole
   BioSample file to drop pairs naming samples that are not in it, because the
   loader already skips those pairs; `getIds.awk`, `BEGIN` and `END` are gone.
+- `DataDownload.sh` keeps `biosample_set.xml.gz` compressed (about 5 GB
+  instead of over 60 GB on disk) and checks it with `gzip -t`; downloads go
+  to a `.part` file first. `DataSplit.sh` splits it straight from the
+  compressed stream, with mawk when it is installed (about 2.5 times as fast
+  as gawk, same files) and pigz when it is installed, and splits the
+  BioProject file at the same time.
+- `DataUpload.sh` maps BioProjects to BioSamples while the BioSample file is
+  downloaded and split. `DataDownload.sh` and `DataSplit.sh` take an optional
+  `bioproject` or `biosample` argument to do one file.
 
 ## [2.0.0] - 2026-12-12
 
