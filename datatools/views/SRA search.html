@@ -48,7 +48,10 @@
 			.field("non_human_host.host")
                         .from("sample")
                         .left_outer_join("non_human_host", null, "sample.sample_id = non_human_host.sample_id")
-                        .left_outer_join("owner", null, "sample.sample_id = owner.sample_id")
+                        // owner has one row per contact; take one institution per sample so
+                        // samples are not repeated (and not counted twice in the heatmap).
+                        .left_outer_join("(SELECT owner.sample_id, MIN(owner.institution) AS institution FROM owner GROUP BY owner.sample_id) owner",
+                                         null, "sample.sample_id = owner.sample_id")
                         .left_outer_join("collection", null, "sample.sample_id = collection.sample_id");
       var _query;
 
@@ -86,8 +89,16 @@
         var colExpr = squel.expr();
         _query = _baseQuery.clone();
 
-        if (displayName.length > 0) {
-          var searchString = "'" + displayName.replace(/,/g,"','") + "'";
+        if (displayName.replace(/[\s,]/g, "").length > 0) {
+          // One quoted literal per comma-separated id: spaces around the ids
+          // are dropped and single quotes doubled so they cannot break the SQL.
+          var searchString = displayName.split(",").map(function(id) {
+                return id.trim();
+              }).filter(function(id) {
+                return id.length > 0;
+              }).map(function(id) {
+                return "'" + id.replace(/'/g, "''") + "'";
+              }).join(",");
           if (searchName === true) {
 
               hasWhere = false;

@@ -45,7 +45,10 @@
 			.field("non_human_host.host")
                         .from("sample")
                         .left_outer_join("non_human_host", null, "sample.sample_id = non_human_host.sample_id")
-                        .left_outer_join("owner", null, "sample.sample_id = owner.sample_id")
+                        // owner has one row per contact; take one institution per sample so
+                        // samples are not repeated (and not counted twice in the heatmap).
+                        .left_outer_join("(SELECT owner.sample_id, MIN(owner.institution) AS institution FROM owner GROUP BY owner.sample_id) owner",
+                                         null, "sample.sample_id = owner.sample_id")
                         .left_outer_join("collection", null, "sample.sample_id = collection.sample_id");
 
       var _query;
@@ -87,7 +90,8 @@
         _query = _baseQuery.clone();
 
         if (displayName.length > 0) {
-          var searchString = "'%"+ displayName.toLowerCase() + "%'";
+          // Double any single quote so a name like "Crohn's" does not break the SQL.
+          var searchString = "'%" + displayName.toLowerCase().replace(/'/g, "''") + "%'";
           if (searchName === true ||
               searchSerovar === true ||
               searchProject === true) {
@@ -98,7 +102,7 @@
               }
 
               if (searchSerovar) {
-                colExpr = colExpr.or("LOWER(sample.serovar) like " + searchString);
+                colExpr = colExpr.or("LOWER(sample.computed_serovar) like " + searchString);
               }
 
               if (searchProject) {
