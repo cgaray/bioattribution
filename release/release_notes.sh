@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Prints the CHANGELOG.md section for one version, without its heading.
 #
-#   release/release_notes.sh <version>
+#   release/release_notes.sh <version> [changelog]
 #
 # Exits 1 if CHANGELOG.md has no "## [<version>]" heading or the section is empty.
 set -eu -o pipefail
 
-if [ $# -ne 1 ]; then
-  echo "usage: $0 <version>" >&2
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+  echo "usage: $0 <version> [changelog]" >&2
   exit 2
 fi
 version="${1#v}"
-changelog="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/CHANGELOG.md"
+changelog="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/CHANGELOG.md}"
 
 section="$(awk -v v="$version" '
   /^## \[/ {

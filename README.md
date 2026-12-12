@@ -7,21 +7,9 @@ This project brings public NCBI metadata into PostgreSQL for disease outbreak in
 System requirements
 ===================
 
-Hardware requirements
---------------------
-* Linux server
+The application requires Linux, Java 8 or newer, Python with `requests`, PostgreSQL, Bash, awk and wget. The browser interface uses JavaScript.
 
-Software requirements
----------------------
-- Java 8 or newer (originally tested with 1.7.0_02; the bundled PostgreSQL JDBC driver needs Java 8+)
-- Python (version 2.7.3; the scripts also run on Python 3) with the `requests` package
-- Shell (bash)
-- Awk (version 3.1.8)
-- JavaScript
-- wget (version 1.13.4)
-- PostgreSQL (originally tested with 9.1; the bundled JDBC driver supports PostgreSQL 8.4 and newer, including SCRAM authentication)
-
-Note: The system was tested under the software with version provided in parentheses. Other versions may or may not work.
+Release builds use JDK 27 and target Java 8. See [Tests](#tests) for the CI configuration.
 
 Processing time
 --------------------
@@ -29,66 +17,12 @@ We have observed data download, data processing, and database import times of be
 
 The Java parser reads each XML file one record at a time, so its memory use does not grow with the size of the split files. The number of records per file can be changed in the `scripts/DataSplit.sh` script.
 
-Project organization
-====================
+Project files
+=============
 
-`JAVA`
-------		
-
-There are 26 java files and 3 jar files
-
-This code is used to create and update a Posrgres Database with the XML metadata downloaded from NCBI BioSample and NCBI BioProject.
-
-The names of 26 java files required for the project
-
-- BioSampleParser.java
-- BooleanColumn.java
-- CharColumn.java
-- Check_Host.java
-- Collection_Owner_Table.java
-- Collection_Table.java
-- Cross_Reference_Table.java
-- GenericTableColumn.java
-- Human_Host_Table.java
-- IntegerColumn.java
-- Non_Human_Host_Table.java
-- NumericColumn.java
-- Owner_Table.java
-- Project_Publication_Table.java
-- Project_Sample_Table.java
-- Project_Table.java
-- Sample_Table.java
-- Study_Method_Table.java
-- Submitter_Table.java
-- TableColumn.java
-- TableColumnTypeException.java
-- TableRow.java
-- TableSQL.java
-- TextColumn.java
-- TimestampColumn.java
-- VarcharColumn.java
-
-The names of 3 jar files required for the project
-
-- commons-lang3-3.1.jar
-- xom-1.2.8.jar
-- postgresql-42.7.15.jar
-
-`scripts`
-----------
-There are a total of 11 files in this directory
-
-- BuildJava.sh
-- DataDownload.sh
-- DataMapping.sh
-- DataSplit.sh
-- DataUpdate.sh
-- DataUpload.sh
-- geomap.tsv
-- getBioSampleID.py
-- install.py
-- mapBioSampleBioProjectIDs.py
-- split_xml.awk
+- `JAVA/` contains the Java sources. The [classpath](scripts/load_config.sh) names the two required libraries, PostgreSQL JDBC and XOM.
+- `scripts/` contains installation and maintenance scripts.
+- `datatools/` contains the LabKey module.
 
 Releases
 ========
@@ -173,7 +107,7 @@ The tests drop every table in the database they use, so they only run against a 
     createdb bioatt_test
     BIOATT_TEST_DATABASE=bioatt_test PGHOST=localhost PGUSER=you PGPASSWORD=... tests/run_tests.sh
 
-[CI](.github/workflows/ci.yml) checks pull requests and pushes to master. It tests Java 8 and 27 against PostgreSQL 19 and checks scripts with ShellCheck, GNU awk and Pyflakes on Python 3.15.
+CI checks pull requests and pushes to master. It tests Java 8 and 27 against PostgreSQL 19 and checks scripts with ShellCheck, GNU awk and Pyflakes on Python 3.15.
 
 Connecting LabKey to Postgres
 -----------------------------
