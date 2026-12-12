@@ -51,25 +51,11 @@ jobs:
 
   test:
     name: Parser and load tests (Java ${{ matrix.java }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        # 8 is the oldest Java the bundled JDBC driver supports; 21 is current LTS.
         java: ['8', '21']
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          # Throwaway password for this job's service container only.
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       PGHOST: localhost
       PGPORT: '5432'
@@ -81,15 +67,12 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
 
-      - name: Create a non-superuser test database
-        # The pipeline only needs to own its database (see README), so the
-        # tests run as an ordinary role to catch anything that needs more.
-        env:
-          PGUSER: postgres
-          PGPASSWORD: postgres
+      - name: Start the runner's PostgreSQL 16 and create an unprivileged test database
         run: |
-          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE bioatt LOGIN PASSWORD 'bioatt'"
-          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE bioatt_test OWNER bioatt"
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -h /var/run/postgresql -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE bioatt LOGIN PASSWORD 'bioatt'" \
+            -c "CREATE DATABASE bioatt_test OWNER bioatt"
 
       - name: Run tests/run_tests.sh
         env:
