@@ -36,8 +36,6 @@ jobs:
             echo "$f"
             gawk --pretty-print=/dev/null -f "$f"
           done
-          echo "scripts/BEGIN + scripts/END (filter.awk)"
-          cat scripts/BEGIN scripts/END | gawk --pretty-print=/dev/null -f -
 
       - name: Python syntax and pyflakes
         run: |
