@@ -106,7 +106,7 @@ To make a release, add a `## [x.y.z]` section to `CHANGELOG.md` on `master`, the
     git tag -a v1.2.3 -m "bioattribution 1.2.3"
     git push origin v1.2.3
 
-`.github/workflows/release.yml` runs the full CI on the tagged commit, builds the archives with `release/build_release.sh` and publishes the release with that changelog section as its notes. `release/build_release.sh 1.2.3` builds the same files locally into `dist/`.
+`.github/workflows/release.yml` runs the full CI on the tagged commit, builds the archives with `release/build_release.sh` and publishes the release with that changelog section as its notes. `release/build_release.sh 1.2.3` builds the same files locally into `dist/`. Version 1.0.0 is the original 2016 code, which predates the workflow: its release is made by running the Release workflow by hand with the tag `v1.0.0`, and has notes only.
 
 Installation
 ============

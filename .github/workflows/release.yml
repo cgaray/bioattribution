@@ -9,6 +9,11 @@ name: Release
 # runs on the tagged commit first, and nothing is published if it fails.
 # Running the workflow by hand with an existing tag rebuilds that release's
 # files and replaces them.
+#
+# A tag on a commit from before this workflow existed (v1.0.0, the 2016 code)
+# can only be released by running the workflow by hand. That makes a release
+# with notes from this branch's CHANGELOG.md and no packaged files; GitHub's
+# own source archive of the tag is the download.
 
 on:
   push:
@@ -42,9 +47,15 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      # This branch's scripts and CHANGELOG, used for tags made before them.
+      - uses: actions/checkout@v7
+        with:
+          path: tools
+
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.TAG }}
+          path: tagged
 
       - uses: actions/setup-java@v6
         with:
@@ -52,19 +63,40 @@ jobs:
           java-version: '21'
 
       - name: Build the release files
-        run: release/build_release.sh "$TAG" dist
+        id: build
+        run: |
+          mkdir dist
+          if [ -x tagged/release/build_release.sh ]; then
+            tagged/release/build_release.sh "$TAG" "$PWD/dist"
+            echo "packaged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${TAG} predates release/build_release.sh: publishing notes only."
+            tools/release/release_notes.sh "$TAG" > dist/release-notes.md
+            echo "packaged=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PACKAGED: ${{ steps.build.outputs.packaged }}
         run: |
           version="${TAG#v}"
-          files=(dist/bioattribution-"${version}".tar.gz dist/bioattribution-"${version}".zip dist/SHA256SUMS)
-          prerelease=()
-          case "$version" in *-*) prerelease=(--prerelease) ;; esac
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
+          files=()
+          flags=()
+          if [ "$PACKAGED" = true ]; then
+            files=(dist/bioattribution-"${version}".tar.gz dist/bioattribution-"${version}".zip dist/SHA256SUMS)
           else
-            gh release create "$TAG" "${files[@]}" --verify-tag "${prerelease[@]}" \
+            # An old baseline should not replace a newer release as "Latest".
+            flags=(--latest=false)
+          fi
+          case "$version" in *-*) flags+=(--prerelease) ;; esac
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file dist/release-notes.md
+            if [ "${#files[@]}" -gt 0 ]; then
+              gh release upload "$TAG" "${files[@]}" --clobber
+            fi
+          else
+            gh release create "$TAG" "${files[@]}" --verify-tag "${flags[@]}" \
               --title "bioattribution ${version}" --notes-file dist/release-notes.md
           fi
