@@ -9,6 +9,10 @@ way the scripts are run that needs action from an existing installation.
 ## [Unreleased]
 
 ### Changed
+- Release builds check the version tag against the tested commit. The 2016
+  source release remains notes-only.
+- The database loader changed in [#15](https://github.com/cgaray/bioattribution/pull/15).
+  Its reported timing and output comparison come from the author’s benchmark.
 - `DataMapping.sh` keeps 40 elink requests open at once (120 with
   `NCBI_API_KEY`) instead of 10, still within NCBI's limit on how often
   requests start. The full BioProject to BioSample mapping takes about

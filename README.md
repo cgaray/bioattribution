@@ -1,10 +1,8 @@
-System architecture
-====================
-![LabKey system architecture](labkey_system_diagram.png)
+# Bioattribution
 
-This platform is built on the [LabKey data platform](https://www.labkey.org), an open-source data management platform designed for biological data, and uses a [PostgreSQL](http://www.postgresql.org/) database designed for capture of metadata useful for disease outbreak investigations. The platform also employs [D3.js](http://d3js.org/), [R](http://www.r-project.org/), and open-source MITRE geospatial tools. 
+This project brings public NCBI metadata into PostgreSQL for disease outbreak investigations. A Java parser reads BioSample and BioProject records. A [LabKey](https://www.labkey.org) module lets investigators explore SRA data.
 
-Here, we provide a Java program that parses xml files from NCBI describing data from the [BioSample](http://www.ncbi.nlm.nih.gov/biosample) and [BioProject](http://www.ncbi.nlm.nih.gov/bioproject/) databases. We also provide a LabKey module that, when placed into LabKey's `External Modules` folder will allow projects to be created that enable a user to interact with SRA data from within LabKey.
+[Releases](https://github.com/cgaray/bioattribution/releases) · [Change history](CHANGELOG.md) · [Installation](#installation)
 
 System requirements
 ===================
@@ -94,16 +92,18 @@ There are a total of 11 files in this directory
 
 Releases
 ========
-Tagged releases are on the [GitHub releases page](https://github.com/cgaray/bioattribution/releases), and `CHANGELOG.md` lists what each one changed. Each release has a `.tar.gz` and a `.zip` with the same files: `scripts/`, `JAVA/` (sources and the bundled jars), the LabKey module in `datatools/`, this README, the changelog, the license and the original documentation, plus a `VERSION` file. Tests and CI files are left out, and no API keys are included. Check a download against `SHA256SUMS` with `sha256sum -c SHA256SUMS`.
+See [GitHub releases](https://github.com/cgaray/bioattribution/releases) for downloads.
 
-Unpack the archive and follow the Installation steps below; `install.py` compiles the parser as it does from a git checkout. The archive also has the parser prebuilt for Java 8 as `JAVA/bioattribution-parser-<version>.jar`, which runs on its own with `java -jar JAVA/bioattribution-parser-<version>.jar` as long as it stays in `JAVA/` next to the PostgreSQL and XOM jars.
+- **1.0.0** preserves the 2016 source. The release workflow adds notes only.
+- **2.0.0** packages the same files as ZIP and tar.gz, including a prebuilt Java 8 parser. See [the packaging script](https://github.com/cgaray/bioattribution/blob/v2.0.0/release/build_release.sh) for contents and standalone use.
 
-To make a release, add a `## [x.y.z]` section to `CHANGELOG.md` on `master`, then push a matching tag:
+Check both downloads with `sha256sum -c SHA256SUMS`. Unpack either archive and follow Installation below. The installer recompiles the parser.
 
-    git tag -a v1.2.3 -m "bioattribution 1.2.3"
-    git push origin v1.2.3
+### For maintainers
 
-`.github/workflows/release.yml` runs the full CI on the tagged commit, builds the archives with `release/build_release.sh` and publishes the release with that changelog section as its notes. `release/build_release.sh 1.2.3` builds the same files locally into `dist/`. Version 1.0.0 is the original 2016 code, which predates the workflow: its release is made by running the Release workflow by hand with the tag `v1.0.0`, and has notes only.
+Add the version to [CHANGELOG.md](CHANGELOG.md) and push the matching tag (for example, `v2.1.0`). A tag push runs automated checks on that commit before publication.
+
+**Manual rebuilds can replace existing files.** This workflow refuses to package a tag unless it points to the commit that passed checks. Older tags retain their original workflow. For historical notes only, select master and enter `v1.0.0`.
 
 Installation
 ============
