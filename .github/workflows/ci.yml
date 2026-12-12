@@ -20,12 +20,19 @@ jobs:
     name: Lint scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - name: Install gawk, ShellCheck and pyflakes
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.15'
+
+      - name: Install current stable linters
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gawk shellcheck pyflakes3
+          python -m pip install --upgrade pyflakes
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew install gawk shellcheck
+          echo "$(brew --prefix gawk)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix shellcheck)/bin" >> "$GITHUB_PATH"
 
       - name: ShellCheck
         run: shellcheck --version && shellcheck -x scripts/*.sh release/*.sh tests/run_tests.sh tests/stubs/wget tests/stubs/python
@@ -39,8 +46,8 @@ jobs:
 
       - name: Python syntax and pyflakes
         run: |
-          python3 -m py_compile scripts/*.py
-          python3 -m pyflakes scripts/*.py
+          python -m py_compile scripts/*.py
+          python -m pyflakes scripts/*.py
 
       - name: No Google API keys committed
         run: |
@@ -51,26 +58,38 @@ jobs:
 
   test:
     name: Parser and load tests (Java ${{ matrix.java }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        java: ['8', '21']
+        java: ['8', '27']
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 1s --health-timeout 3s --health-retries 30
     env:
       PGHOST: localhost
       PGPORT: '5432'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
 
-      - name: Start the runner's PostgreSQL 16 and create an unprivileged test database
+      - name: Create an unprivileged test database
+        env:
+          PGUSER: postgres
+          PGPASSWORD: postgres
         run: |
-          sudo systemctl start postgresql.service
-          sudo -u postgres psql -h /var/run/postgresql -d postgres -v ON_ERROR_STOP=1 \
+          psql -d postgres -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE bioatt LOGIN PASSWORD 'bioatt'" \
             -c "CREATE DATABASE bioatt_test OWNER bioatt"
 
@@ -85,12 +104,12 @@ jobs:
     name: Build the release files
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '27'
 
       - name: Build with the newest CHANGELOG version
         # Checks the packaging still works on every PR; release.yml builds

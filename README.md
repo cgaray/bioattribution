@@ -173,7 +173,7 @@ The tests drop every table in the database they use, so they only run against a 
     createdb bioatt_test
     BIOATT_TEST_DATABASE=bioatt_test PGHOST=localhost PGUSER=you PGPASSWORD=... tests/run_tests.sh
 
-GitHub Actions (`.github/workflows/ci.yml`) runs these tests on Java 8 and 21 against PostgreSQL 16, and lints the shell, awk and Python scripts, on every pull request and every push to master.
+[CI](.github/workflows/ci.yml) checks pull requests and pushes to master. It tests Java 8 and 27 against PostgreSQL 19 and checks scripts with ShellCheck, GNU awk and Pyflakes on Python 3.15.
 
 Connecting LabKey to Postgres
 -----------------------------
