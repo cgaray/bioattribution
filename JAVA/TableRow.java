@@ -12,10 +12,15 @@ public class TableRow {
     private ArrayList<TableColumn> myColumnList;
     private ArrayList<String> myColumnNameList;
     private Hashtable<String,String> myRowMapping;
+    // SQL expressions (such as currval(...)) set with setVariable.  They are
+    // kept apart from myRowMapping so that no value read from the XML can
+    // ever be written into the SQL unquoted.
+    private Hashtable<String,String> myVariables;
     public TableRow() {
         myColumnList = new ArrayList<TableColumn>();
         myColumnNameList = new ArrayList<String>();
         myRowMapping = new Hashtable<String,String>();
+        myVariables = new Hashtable<String,String>();
     }
 
     /**
@@ -53,6 +58,7 @@ public class TableRow {
      */
     public void removeItem(String columnName) {
         myRowMapping.remove(columnName);
+        myVariables.remove(columnName);
     }
 
     /**
@@ -82,6 +88,7 @@ public class TableRow {
                  lEscapedItem=null;
             }
             if(lEscapedItem != null) {
+                 myVariables.remove(columnName);
                  myRowMapping.put(columnName,lEscapedItem);
             }
         }
@@ -96,7 +103,8 @@ public class TableRow {
      */
     public void setVariable(String columnName,String item) {
         if(myColumnNameList.contains(columnName)) {
-            myRowMapping.put(columnName,"$&$"+item);
+            myRowMapping.remove(columnName);
+            myVariables.put(columnName,item);
         }
     }
 
@@ -105,6 +113,7 @@ public class TableRow {
      */
     public void clear() {
         myRowMapping.clear();
+        myVariables.clear();
     }
 
     /**
@@ -114,49 +123,26 @@ public class TableRow {
      */
     public String toValueString() {
         StringBuffer lBuffer = new StringBuffer();
-        if(myColumnNameList.size() > 0) {
-            lBuffer.append("(");
-            int i=0;
-            for(;i<myColumnNameList.size()-1;i++) {
-                TableColumn lColumn=myColumnList.get(i);
-                String lColumnName=myColumnNameList.get(i);
-                String lColumnValue = myRowMapping.get(lColumnName);
-                if(lColumnValue != null) {
-                    if(lColumnValue.length() > 2 && lColumnValue.charAt(0)=='$' &&
-                            lColumnValue.charAt(1)=='&' && lColumnValue.charAt(2)=='$') {
-                        // This is a variable, so don't specify single quotes
-                        lBuffer.append(lColumnValue.substring(3));
-                    }else {
-                        lBuffer.append("E'");
-                        lBuffer.append(escapeValue(lColumn.validValue(lColumnValue)));
-                        lBuffer.append("'");
-                    }
-                } else {
-                    lBuffer.append("DEFAULT");
-                }
+        lBuffer.append("(");
+        for(int i=0;i<myColumnNameList.size();i++) {
+            if(i > 0) {
                 lBuffer.append(", ");
             }
-            TableColumn lColumn=myColumnList.get(i);
             String lColumnName=myColumnNameList.get(i);
+            String lVariable = myVariables.get(lColumnName);
             String lColumnValue = myRowMapping.get(lColumnName);
-            if(lColumnValue != null) {
-                if(lColumnValue.length() > 2 && lColumnValue.charAt(0)=='$' &&
-                   lColumnValue.charAt(1)=='&' && lColumnValue.charAt(2)=='$') {
-                    // This is a variable, so don't specify single quotes
-                    lBuffer.append(lColumnValue.substring(3));
-                }else {
-                    lBuffer.append("E'");
-                    lBuffer.append(escapeValue(lColumn.validValue(lColumnValue)));
-                    lBuffer.append("'");
-                }
+            if(lVariable != null) {
+                // An SQL expression set by the parser itself, not data.
+                lBuffer.append(lVariable);
+            } else if(lColumnValue != null) {
+                lBuffer.append("E'");
+                lBuffer.append(escapeValue(myColumnList.get(i).validValue(lColumnValue)));
+                lBuffer.append("'");
             } else {
                 lBuffer.append("DEFAULT");
             }
-
-            lBuffer.append(")");
-        } else {
-            lBuffer.append("()");
         }
+        lBuffer.append(")");
 // E.g. ('UA502', 'Bananas', 105, '1971-07-13', 'Comedy', '82 minutes');
         return lBuffer.toString();
 
