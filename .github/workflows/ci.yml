@@ -61,21 +61,11 @@ jobs:
 
   test:
     name: Parser and load tests (Java ${{ matrix.java }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        java: ['8', '27']
-    services:
-      postgres:
-        image: postgres:19
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
-          --health-interval 1s --health-timeout 3s --health-retries 30
+        java: ['8', '25']
     env:
       PGHOST: localhost
       PGPORT: '5432'
@@ -87,12 +77,11 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
 
-      - name: Create an unprivileged test database
-        env:
-          PGUSER: postgres
-          PGPASSWORD: postgres
+      - name: Start PostgreSQL 18 and create an unprivileged test database
         run: |
-          psql -d postgres -v ON_ERROR_STOP=1 \
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -h /var/run/postgresql -d postgres -v ON_ERROR_STOP=1 \
+            -c "SELECT version()" \
             -c "CREATE ROLE bioatt LOGIN PASSWORD 'bioatt'" \
             -c "CREATE DATABASE bioatt_test OWNER bioatt"
 
@@ -112,14 +101,22 @@ jobs:
       - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
-          java-version: '27'
+          java-version: '25'
 
       - name: Build with the newest CHANGELOG version
         # Checks the packaging still works on every PR; release.yml builds
         # the real thing from a tag.
         run: |
           version="$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n 1)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
           release/build_release.sh "$version" dist
           gzip -t "dist/bioattribution-${version}.tar.gz"
           python3 tests/check_archives.py "dist/bioattribution-${version}"
           (cd dist && sha256sum -c SHA256SUMS)
+
+      - name: Compare a clean rebuild with the original downloads
+        if: github.event_name == 'workflow_dispatch' && github.workflow == 'CI'
+        run: |
+          git worktree add --quiet --detach "$RUNNER_TEMP/rebuild" "$GITHUB_SHA"
+          "$RUNNER_TEMP/rebuild/release/build_release.sh" "$VERSION" "$RUNNER_TEMP/rebuilt"
+          diff -qr dist "$RUNNER_TEMP/rebuilt"

@@ -24,7 +24,7 @@
 # It finds the JDBC driver and XOM through its manifest, so keep it in JAVA/.
 #
 # Only committed files go in: uncommitted changes and ignored files (such as
-# config.properties) are never packaged. Needs Git, JDK 27, GNU tar, GNU coreutils, gzip,
+# config.properties) are never packaged. Needs Git, Eclipse Temurin JDK 25, GNU tar, GNU coreutils, gzip,
 # zip and sha256sum.
 set -eu -o pipefail
 export TZ=UTC LC_ALL=C

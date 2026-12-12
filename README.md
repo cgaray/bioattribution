@@ -9,7 +9,7 @@ System requirements
 
 The application requires Linux, Java 8 or newer, Python with `requests`, PostgreSQL, Bash, awk and wget. The browser interface uses JavaScript.
 
-Release builds use JDK 27 and target Java 8. See [Tests](#tests) for the CI configuration.
+Release builds use Eclipse Temurin JDK 25 and target Java 8. See [Tests](#tests) for the CI configuration.
 
 Processing time
 --------------------
@@ -107,7 +107,7 @@ The tests drop every table in the database they use, so they only run against a 
     createdb bioatt_test
     BIOATT_TEST_DATABASE=bioatt_test PGHOST=localhost PGUSER=you PGPASSWORD=... tests/run_tests.sh
 
-CI checks pull requests and pushes to master. It tests Java 8 and 27 against PostgreSQL 19 and checks scripts with ShellCheck, GNU awk and Pyflakes on Python 3.15.
+CI checks pull requests and pushes to master. It tests the standalone application on Temurin 25 and PostgreSQL 18, with a second Java 8 compatibility check. These tests do not start LabKey Server. See [LabKey’s supported versions](https://www.labkey.org/wiki/home/Documentation/page.view?name=supported) for server requirements.
 
 Connecting LabKey to Postgres
 -----------------------------
