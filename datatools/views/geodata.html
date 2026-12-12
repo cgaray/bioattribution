@@ -32,6 +32,9 @@
       var addresses;
       var markers = [];
       var queryData;
+      // Bumped for each new geocoding run, so a run still in progress stops
+      // when the user picks another list or column.
+      var geocodeRun = 0;
 
       function initialize() {
         geo = new google.maps.Geocoder();
@@ -65,9 +68,20 @@
       }     
 
       // See: http://acleach.me.uk/gmaps/v3/plotaddresses.htm
-      function getAddress(search, next) {
-        if (search !== "null" && search !== "Missing") {
-          geo.geocode({address: search}, function (results, status)
+      function isMissingAddress(search) {
+        return search === null || search === undefined || search === "" ||
+               search === "null" || search === "Missing";
+      }
+
+      // Geocodes one address, then calls next(), or retry() to try the same
+      // address again after Google reports too many requests.
+      function getAddress(search, next, retry) {
+        if (isMissingAddress(search)) {
+          // Nothing to look up; carry on with the next address.
+          next();
+          return;
+        }
+          geo.geocode({address: String(search)}, function (results, status)
             { 
               // If that was successful
               if (status == google.maps.GeocoderStatus.OK) {
@@ -86,9 +100,10 @@
               else {
                 // === if we were sending the requests to fast, try this one again and increase the delay
                 if (status == google.maps.GeocoderStatus.OVER_QUERY_LIMIT) {
-                  nextAddress--;
                   delay++;
                   console.log("Increasing delay");
+                  retry();
+                  return;
                 } else {
                   var reason="Code "+status;
                   var msg = 'address="' + search + '" error=' +reason+ '(delay='+delay+'ms)';
@@ -98,11 +113,12 @@
               next();
             }
           );
-        }
       }
 
       function addMarker(address, lat, lng) {
-        var contentString = address;
+        // Set as text, not HTML: the address comes from the data.
+        var content = document.createElement("div");
+        content.textContent = String(address);
         var marker = new google.maps.Marker({
           position: new google.maps.LatLng(lat,lng),
           map: map,
@@ -110,7 +126,7 @@
         });
 
         google.maps.event.addListener(marker, 'click', function() {
-           infowindow.setContent(contentString); 
+           infowindow.setContent(content);
            infowindow.open(map,marker);
          });
 
@@ -145,25 +161,49 @@
           });
           
           addresses = addresses.unique();
-          theNext();
+          deleteMarkers();
+          bounds = new google.maps.LatLngBounds();
+          nextAddress = 0;
+          nextStep(++geocodeRun);
         } else {
           rawData.rows.map(function(row) {
             addMarker(row.Location.value, 
               row.Latitude.value, 
               row.Longitude.value);
           });
+          fitToMarkers();
+        }
+      }
+
+      function fitToMarkers() {
+        if (!bounds.isEmpty()) {
           map.fitBounds(bounds);
         }
       }
 
-      function theNext() {
-        if (nextAddress < addresses.length) {
-          setTimeout('getAddress("'+addresses[nextAddress]+'",theNext)', delay);
-          nextAddress++;
-        } else {
-          map.fitBounds(bounds);
+      function nextStep(run) {
+        if (run !== geocodeRun) {
+          return;  // superseded by a newer selection
         }
-      }      
+        if (nextAddress < addresses.length) {
+          var address = addresses[nextAddress];
+          nextAddress++;
+          // A function, not a string to evaluate, so quotes in an address
+          // cannot break (or inject into) the call.
+          setTimeout(function() {
+            getAddress(address,
+              function() { nextStep(run); },
+              function() {
+                if (run === geocodeRun) {
+                  nextAddress--;
+                }
+                nextStep(run);
+              });
+          }, delay);
+        } else {
+          fitToMarkers();
+        }
+      }
 
       // Until a real key is configured, explain how to add one instead of
       // showing Google's generic "can't load Google Maps" error.
