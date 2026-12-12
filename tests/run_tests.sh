@@ -228,6 +228,8 @@ check_sql "quote and backslash survive in a title" \
   "Isolate from O'Brien lab, run C:\\data\\run1" "SELECT sample_project_title FROM sample WHERE sample_id = 'BioSample1001'"
 check_sql "double quotes survive in an attribute" \
   'LT2 "lab" strain' "SELECT strain_name FROM sample WHERE sample_id = 'BioSample1001'"
+check_sql "a value that starts with \$&\$ is stored as text, not run as SQL" \
+  "\$&\$upper('x')" "SELECT isolate FROM sample WHERE sample_id = 'BioSample1002'"
 check_sql "SRA id, organism and serovar for 1001" \
   "SRS1001|Salmonella enterica subsp. enterica serovar Typhimurium|90371|Typhimurium" \
   "SELECT sra || '|' || organism || '|' || ncbi_taxon_id || '|' || computed_serovar FROM sample WHERE sample_id = 'BioSample1001'"

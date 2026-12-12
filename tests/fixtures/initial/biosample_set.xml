@@ -38,6 +38,7 @@
   </Description>
   <Attributes>
     <Attribute attribute_name="host" harmonized_name="host">Gallus gallus</Attribute>
+    <Attribute attribute_name="isolate" harmonized_name="isolate">$&amp;$upper('x')</Attribute>
     <Attribute attribute_name="geo_loc_name" harmonized_name="geo_loc_name">Canada</Attribute>
     <Attribute attribute_name="collection_date" harmonized_name="collection_date">2015</Attribute>
   </Attributes>
