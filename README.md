@@ -95,6 +95,19 @@ There are a total of 14 files in this directory
 - mapBioSampleBioProjectIDs.py
 - split_xml.awk
 
+Releases
+========
+Tagged releases are on the [GitHub releases page](https://github.com/cgaray/bioattribution/releases), and `CHANGELOG.md` lists what each one changed. Each release has a `.tar.gz` and a `.zip` with the same files: `scripts/`, `JAVA/` (sources and the bundled jars), the LabKey module in `datatools/`, this README, the changelog, the license and the original documentation, plus a `VERSION` file. Tests and CI files are left out, and no API keys are included. Check a download against `SHA256SUMS` with `sha256sum -c SHA256SUMS`.
+
+Unpack the archive and follow the Installation steps below; `install.py` compiles the parser as it does from a git checkout. The archive also has the parser prebuilt for Java 8 as `JAVA/bioattribution-parser-<version>.jar`, which runs on its own with `java -jar JAVA/bioattribution-parser-<version>.jar` as long as it stays in `JAVA/` next to the PostgreSQL and XOM jars.
+
+To make a release, add a `## [x.y.z]` section to `CHANGELOG.md` on `master`, then push a matching tag:
+
+    git tag -a v1.2.3 -m "bioattribution 1.2.3"
+    git push origin v1.2.3
+
+`.github/workflows/release.yml` runs the full CI on the tagged commit, builds the archives with `release/build_release.sh` and publishes the release with that changelog section as its notes. `release/build_release.sh 1.2.3` builds the same files locally into `dist/`.
+
 Installation
 ============
 I. Setup 
