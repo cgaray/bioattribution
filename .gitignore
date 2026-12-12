@@ -7,3 +7,4 @@ scripts/filter.awk
 JAVA/biosampleparser/
 __pycache__/
 *.pyc
+dist/

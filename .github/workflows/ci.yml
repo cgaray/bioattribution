@@ -5,6 +5,8 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  # release.yml runs the same checks before it publishes a release.
+  workflow_call:
 
 permissions:
   contents: read
@@ -26,7 +28,7 @@ jobs:
           sudo apt-get install -y -qq gawk shellcheck pyflakes3
 
       - name: ShellCheck
-        run: shellcheck --version && shellcheck -x scripts/*.sh tests/run_tests.sh tests/stubs/wget tests/stubs/python
+        run: shellcheck --version && shellcheck -x scripts/*.sh release/*.sh tests/run_tests.sh tests/stubs/wget tests/stubs/python
 
       - name: Awk syntax
         run: |
@@ -97,3 +99,24 @@ jobs:
           PGPASSWORD: bioatt
           BIOATT_TEST_DATABASE: bioatt_test
         run: tests/run_tests.sh
+
+  package:
+    name: Build the release files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build with the newest CHANGELOG version
+        # Checks the packaging still works on every PR; release.yml builds
+        # the real thing from a tag.
+        run: |
+          version="$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n 1)"
+          release/build_release.sh "$version" dist
+          tar -tzf "dist/bioattribution-${version}.tar.gz" > /dev/null
+          unzip -tq "dist/bioattribution-${version}.zip"
+          (cd dist && sha256sum -c SHA256SUMS)
