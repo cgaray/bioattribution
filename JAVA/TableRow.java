@@ -37,7 +37,7 @@ public class TableRow {
      * @param value  A string value
      * @return       A string with the proper escape charcters applied.
      */
-    private String escapeValue(String value) {
+    static String escapeValue(String value) {
         // Values are written as E'...' literals, where only backslashes and
         // single quotes need escaping.  This is correct whatever the server's
         // standard_conforming_strings setting is.  NUL cannot be stored in
@@ -114,6 +114,29 @@ public class TableRow {
     public void clear() {
         myRowMapping.clear();
         myVariables.clear();
+    }
+
+    /**
+     * toCopyFields. The row's values for a COPY, in column order, with
+     * the same values toValueString would write: a String for a value,
+     * null for a column toValueString leaves as DEFAULT (NULL, or the next
+     * id for a SERIAL column), and a RowCollector.Reference for a column
+     * set with setVariable.
+     */
+    public Object[] toCopyFields() {
+        Object[] lFields = new Object[myColumnNameList.size()];
+        for(int i=0;i<myColumnNameList.size();i++) {
+            String lColumnName=myColumnNameList.get(i);
+            String lVariable = myVariables.get(lColumnName);
+            String lColumnValue = myRowMapping.get(lColumnName);
+            if(lVariable != null) {
+                lFields[i] = new RowCollector.Reference(lVariable);
+            } else if(lColumnValue != null) {
+                String lValue = myColumnList.get(i).validValue(lColumnValue);
+                lFields[i] = lValue.replace("\u0000","");
+            }
+        }
+        return lFields;
     }
 
     /**

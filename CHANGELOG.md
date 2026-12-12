@@ -16,6 +16,11 @@ way the scripts are run that needs action from an existing installation.
 - `DataMapping.sh` needs only `bioproject.xml`. It no longer reads the whole
   BioSample file to drop pairs naming samples that are not in it, because the
   loader already skips those pairs; `getIds.awk`, `BEGIN` and `END` are gone.
+- The parser stores 5,000 records at a time with one `COPY` per table and
+  builds the foreign key indexes after the load, parsing the split files on
+  several threads (`BIOATT_PARSER_THREADS`). A rejected batch is redone one
+  record at a time, so a bad record is still skipped on its own. The database
+  comes out the same, ids included, about 7 times faster.
 - `DataDownload.sh` keeps `biosample_set.xml.gz` compressed (about 5 GB
   instead of over 60 GB on disk) and checks it with `gzip -t`; downloads go
   to a `.part` file first. `DataSplit.sh` splits it straight from the
