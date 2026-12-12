@@ -2,7 +2,7 @@ name: Release
 
 # Publishes a GitHub release when a version tag is pushed:
 #
-#   git tag -a v1.0.0 -m "bioattribution 1.0.0" && git push origin v1.0.0
+#   git tag -a v2.0.0 -m "bioattribution 2.0.0" && git push origin v2.0.0
 #
 # The tag must match a "## [x.y.z]" section in CHANGELOG.md, which becomes the
 # release notes. The full CI (lint and the PostgreSQL tests on Java 8 and 21)
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag to (re)build, such as v1.0.0
+        description: Existing version tag to (re)build, such as v2.0.0
         required: true
 
 permissions:

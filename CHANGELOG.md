@@ -6,12 +6,24 @@ All notable changes to this project are recorded here. The format follows
 means a change to the database tables, the `config.properties` settings or the
 way the scripts are run that needs action from an existing installation.
 
-## [1.0.0] - 2026-12-12
+## [2.0.0] - 2026-12-12
 
-First tagged release. It packages the pipeline and LabKey module as they are on
-`master` after the 2026 repair work (pull requests #1 to #12), with no
-behaviour changes of its own. Installation is unchanged: unpack the archive and
-run `python scripts/install.py`, as described in the README.
+The pipeline and LabKey module as they are on `master` after the 2026 repair
+work (pull requests #1 to #12 on this repository), packaged with no behaviour
+changes of its own. To install, unpack the archive and run
+`python scripts/install.py`, as described in the README.
+
+This is a new major version because an existing 1.0.0 installation has to act
+when it upgrades:
+
+- Java 8 or newer is required (the bundled JDBC driver needs it).
+- The database user needs to be able to create schemas, and the database needs
+  room for a second copy of the data while an update runs.
+- Several stored values change (see "Parser" below), so reload the data rather
+  than mixing old and new rows.
+- Install the LabKey module as `externalModules/datatools`, and add your own
+  Google Maps API key; none is bundled any more.
+- Re-run `install.py`: the scripts read `config.properties` differently.
 
 ### Requirements
 
@@ -86,9 +98,33 @@ run `python scripts/install.py`, as described in the README.
 
 ### Release files
 
-- `bioattribution-1.0.0.tar.gz` and `.zip`: scripts, Java sources and bundled
+- `bioattribution-2.0.0.tar.gz` and `.zip`: scripts, Java sources and bundled
   jars, the LabKey module, documentation, and
-  `JAVA/bioattribution-parser-1.0.0.jar` (the parser compiled for Java 8).
+  `JAVA/bioattribution-parser-2.0.0.jar` (the parser compiled for Java 8).
 - `SHA256SUMS`: checksums of both archives.
 
+## [1.0.0] - 2016-08-16
+
+The original MITRE release as last updated in August 2016 (commit `6bc956a`,
+"Fix issue where diff results in premature exit of bash script"). Tagged in
+2026 as the baseline the later fixes are measured against; no files were
+changed. It was written for Java 7, Python 2.7 and PostgreSQL 9.1.
+
+Known problems, all fixed in 2.0.0:
+
+- The bundled 2012 JDBC driver cannot log in to current PostgreSQL servers.
+- `DataUpdate.sh` drops every table before loading, so a failed update leaves
+  the database empty.
+- The parser loads each whole split file into memory and can run out of it;
+  one bad record fails the entire load; some values are stored incorrectly;
+  and XML values starting with `$&$` are executed as SQL.
+- `split_xml.awk` corrupts `&` and `<` escaping, and the BioProject mapping
+  takes over a day.
+- `geodata.html` and the README contain a Google Maps API key, and the
+  LabKey query and map pages reference tables and variables that don't exist.
+
+This version has no packaged release files; use the source archive GitHub
+provides for the `v1.0.0` tag.
+
+[2.0.0]: https://github.com/cgaray/bioattribution/releases/tag/v2.0.0
 [1.0.0]: https://github.com/cgaray/bioattribution/releases/tag/v1.0.0
