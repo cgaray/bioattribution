@@ -190,20 +190,6 @@ check "split files are well-formed XML (bare & and < are escaped)" "yes" "${all_
 check "R&D is escaped as R&amp;D" "1" "$(grep -c 'Smith R&amp;D Labs' "${split_dir}"/S*.xml | awk -F: '{s+=$2} END {print s}')"
 
 # ---------------------------------------------------------------------------
-section "getIds.awk"
-cat > "${split_dir}/ids.xml" <<'EOF'
-<BioSampleSet>
-<BioSample access="public" id="42" accession="SAMN42">
-</BioSample>
-<BioSample access="public" id="12abc" accession="SAMN12">
-</BioSample>
-</BioSampleSet>
-EOF
-ids="$(awk -v scriptpath="${split_dir}" -f "${work}/scripts/getIds.awk" "${split_dir}/ids.xml" | tr '\n' ' ')"
-check "numeric ids are printed" "42 " "${ids}"
-check "non-numeric ids are reported in deletedIDs.txt" "1" "$(grep -c '12abc' "${split_dir}/deletedIDs.txt" 2>/dev/null || echo 0)"
-
-# ---------------------------------------------------------------------------
 section "Full pipeline (DataUpload.sh with NCBI downloads stubbed)"
 export BIOATT_FIXTURE_DIR="${fixtures}/initial"
 export BIOATT_STUB_LOG="${log}/stub-urls.txt"
@@ -215,7 +201,7 @@ else
 fi
 check "both NCBI files were requested" "2" "$(wc -l < "${BIOATT_STUB_LOG}" | tr -d ' ')"
 check "DataMapping.sh extracts the BioProject ids" "2001 2002 " "$(tr '\n' ' ' < "${work}/idmap/PRJNA_parsedID.out")"
-check "DataMapping.sh drops mappings to samples absent from the download" "0" \
+check "DataMapping.sh passes on the elink pairs for the loader to filter" "1" \
   "$(grep -c 'BioSample9999' "${work}/idmap/FilteredMappedIDs.out")"
 check "parser reports the failed record" "1" "$(grep -c '^Failed to store BioSample 1005' "${work}/JAVA/error.out")"
 check "parser reports 1 failed record in total" "Failed 1 records (see messages above)" "$(grep '^Failed [0-9]' "${work}/JAVA/error.out")"

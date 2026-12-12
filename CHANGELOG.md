@@ -6,6 +6,17 @@ All notable changes to this project are recorded here. The format follows
 means a change to the database tables, the `config.properties` settings or the
 way the scripts are run that needs action from an existing installation.
 
+## [Unreleased]
+
+### Changed
+- `DataMapping.sh` keeps 40 elink requests open at once (120 with
+  `NCBI_API_KEY`) instead of 10, still within NCBI's limit on how often
+  requests start. The full BioProject to BioSample mapping takes about
+  an hour instead of about 4 hours.
+- `DataMapping.sh` needs only `bioproject.xml`. It no longer reads the whole
+  BioSample file to drop pairs naming samples that are not in it, because the
+  loader already skips those pairs; `getIds.awk`, `BEGIN` and `END` are gone.
+
 ## [2.0.0] - 2026-12-12
 
 The pipeline and LabKey module as they are on `master` after the 2026 repair

@@ -4,15 +4,23 @@ Usage: python mapBioSampleBioProjectIDs.py <idMapDir> <scriptpath>
 Reads <idMapDir>/PRJNA_parsedID.out and writes <idMapDir>/MappedIDs.out and
 <scriptpath>/BioSampleIDs.out.
 
-elink takes about 0.1 s of server time per BioProject, so with over a million
-projects one request at a time would take more than a day.  Several requests
-therefore run at once, while the rate at which they start stays within NCBI's
-limit: 3 per second, or 10 per second with an API key.
+elink takes about 0.1 s of server time per BioProject, so a request for 200
+projects takes about 20 s, and with over a million projects one request at a
+time would take more than a day.  NCBI limits how often requests start (3 per
+second, or 10 per second with an API key), not how many are open, so many
+requests run at once while the rate at which they start stays within the
+limit.  With the defaults a full run takes about an hour without a key, and an
+estimated 15 to 20 minutes with one.  (Asking elink for the union of several projects is much
+faster, but it does not say which project each sample belongs to, and the bulk
+files on the NCBI FTP site, such as SRA_Accessions.tab, miss about 40% of the
+links elink reports, so neither can replace these requests.)
 
 Environment variables (all optional):
   NCBI_API_KEY        your NCBI API key, which raises the rate limit
   NCBI_EMAIL          a contact address NCBI can use if the job causes problems
-  BIOATT_ELINK_WORKERS  requests in flight at once (default 10)
+  BIOATT_ELINK_WORKERS  requests in flight at once (default 40, or 120 with
+                        an API key: enough to keep the request rate near the
+                        limit while each request takes about 20 s)
 """
 from __future__ import print_function
 
@@ -29,12 +37,15 @@ import requests
 ELINK_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi"
 BATCH_SIZE = 200
 MAX_ATTEMPTS = 4
-DEFAULT_WORKERS = 10
 API_KEY = os.environ.get("NCBI_API_KEY", "").strip()
 EMAIL = os.environ.get("NCBI_EMAIL", "").strip()
 # NCBI allows at most 3 requests per second without an API key and 10 with
 # one.  Stay a little under the limit.
 REQUEST_INTERVAL = 0.11 if API_KEY else 0.35
+# Requests in flight at once.  At about 20 s a request, 40 open requests start
+# about 2 a second, under the 3 per second limit; at 60, NCBI starts answering
+# some requests with HTTP 429 (they are retried, but it wastes time).
+DEFAULT_WORKERS = 120 if API_KEY else 40
 
 
 class RateLimiter(object):
