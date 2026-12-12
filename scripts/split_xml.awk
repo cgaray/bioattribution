@@ -38,9 +38,11 @@ BEGIN {
 
   if((endIndex > 0)) {
     if(state == 1) {
+      # The current chunk file stays open until it is full.  Closing and
+      # reopening it for every line made mawk (Debian/Ubuntu's default awk)
+      # leak memory: about 10 GB for a 12 GB BioSample download.
       for(i=0;i<line;i++) {
         print savedLines[i] >> (filePrefix count".xml");
-        close((filePrefix count ".xml"))
       }
       linecount++;
       if(linecount>=maxRecords) {
@@ -48,7 +50,6 @@ BEGIN {
         close((filePrefix count ".xml"))
         count++;
         print openingTag > (filePrefix count".xml");
-        close((filePrefix count ".xml"))
         linecount=0;
       }
     }
