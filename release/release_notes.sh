@@ -18,10 +18,14 @@ section="$(awk -v v="$version" '
     if (found) exit
     if (index($0, "## [" v "]") == 1) { found = 1; next }
   }
-  found && !/^\[[^]]*\]: / { print }
+  !found || /^\[[^]]*\]: / { next }
+  /^[[:space:]]*$/ { if (started) blanks++; next }
+  {
+    while (blanks > 0) { print ""; blanks-- }
+    print
+    started = 1
+  }
 ' "$changelog")"
-# Trim leading and trailing blank lines.
-section="$(printf '%s\n' "$section" | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}')"
 
 if [ -z "$section" ]; then
   echo "CHANGELOG.md has no notes under '## [${version}]'." >&2

@@ -35,7 +35,10 @@ jobs:
           echo "$(brew --prefix shellcheck)/bin" >> "$GITHUB_PATH"
 
       - name: ShellCheck
-        run: shellcheck --version && shellcheck -x scripts/*.sh release/*.sh tests/run_tests.sh tests/stubs/wget tests/stubs/python
+        run: shellcheck --version && shellcheck -x scripts/*.sh release/*.sh tests/*.sh tests/stubs/wget tests/stubs/python
+
+      - name: Check release notes
+        run: bash tests/release_notes.sh
 
       - name: Awk syntax
         run: |
@@ -47,7 +50,7 @@ jobs:
       - name: Python syntax and pyflakes
         run: |
           python -m py_compile scripts/*.py
-          python -m pyflakes scripts/*.py
+          python -m pyflakes scripts/*.py tests/check_archives.py
 
       - name: No Google API keys committed
         run: |
@@ -117,6 +120,6 @@ jobs:
         run: |
           version="$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n 1)"
           release/build_release.sh "$version" dist
-          tar -tzf "dist/bioattribution-${version}.tar.gz" > /dev/null
-          unzip -tq "dist/bioattribution-${version}.zip"
+          gzip -t "dist/bioattribution-${version}.tar.gz"
+          python3 tests/check_archives.py "dist/bioattribution-${version}"
           (cd dist && sha256sum -c SHA256SUMS)
