@@ -868,10 +868,10 @@ public class BioSampleParser {
         System.out.println("       replaces the existing tables with them.  On failure the existing data is kept.");
         System.out.println("where  <samplenum> is the number of XML files containing BioSample XML data");
         System.out.println("       <sampleprefix> is the absolute path and prefix of XML files containing BioSample XML data");
-        System.out.println("       The files would be named <sampleprefix>0.xml thru <sampleprefix><samplenum>-1.xml");
+        System.out.println("       The files would be named <sampleprefix>0.xml thru <sampleprefix><samplenum>-1.xml (or .xml.gz)");
         System.out.println("       <projectnum> is the number of XML files containing BioProject XML data");
         System.out.println("       <projectprefix> is the absolute path and prefix of XML files containing BioProject XML data");
-        System.out.println("       The files would be named <projectprefix>0.xml thru <projectprefix><projectnum>-1.xml");
+        System.out.println("       The files would be named <projectprefix>0.xml thru <projectprefix><projectnum>-1.xml (or .xml.gz)");
         System.out.println("       <mappath> is the file containing the mapping between BioProject ids and BioSample ids.");
         System.out.println("       <geomapfile> is the tab-separated file mapping geo_loc_name values to normalized names.");
         System.out.println("       <configfile> is the config.properties file written by install.py.");
@@ -920,6 +920,18 @@ public class BioSampleParser {
         return lProp; 
     }
 
+    /**
+     * The name of split file number i: <prefix>i.xml.gz as DataSplit.sh
+     * writes it, or <prefix>i.xml if only a plain file is there.
+     */
+    static String splitFileName(String prefix, int i) {
+        String lPlain = prefix + i + ".xml";
+        if(new java.io.File(lPlain + ".gz").isFile()) {
+            return lPlain + ".gz";
+        }
+        return lPlain;
+    }
+
     private static int parseCount(String value, String name) throws FatalLoadException {
         try {
             int lCount = Integer.parseInt(value);
@@ -954,11 +966,11 @@ public class BioSampleParser {
             String lLiveSchema = lParser.startStagingLoad();
             List<String> lSampleFiles = new ArrayList<String>();
             for(int i=0;i<lNumOfBioSampleFiles;i++) {
-                lSampleFiles.add(lBioSampleFileName +i+".xml");
+                lSampleFiles.add(splitFileName(lBioSampleFileName, i));
             }
             List<String> lProjectFiles = new ArrayList<String>();
             for(int i=0;i<lNumOfBioProjectFiles;i++) {
-                lProjectFiles.add(lBioProjectFileName +i+".xml");
+                lProjectFiles.add(splitFileName(lBioProjectFileName, i));
             }
             System.out.println("Parsing with " + parserThreads() + " thread(s)");
             lParser.parseAndStore(lSampleFiles, false, lGeoMapper);

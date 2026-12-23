@@ -98,7 +98,7 @@ process SPLIT_BIOPROJECT {
     path xml, stageAs: 'input/*'
 
     output:
-    path 'bioproject/FtpBioProject[0-9]*.xml'
+    path 'bioproject/FtpBioProject[0-9]*.xml*'
 
     script:
     """
@@ -114,7 +114,7 @@ process SPLIT_BIOSAMPLE {
     path xml, stageAs: 'input/*'
 
     output:
-    path 'biosample/FtpBioSample[0-9]*.xml'
+    path 'biosample/FtpBioSample[0-9]*.xml*'
 
     script:
     def name = xml.name.endsWith('.gz') ? 'biosample_set.xml.gz' : 'biosample_set.xml'

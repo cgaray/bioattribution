@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.zip.GZIPInputStream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.stream.XMLInputFactory;
@@ -61,7 +62,17 @@ public class XmlRecordReader implements Closeable {
         } catch (IllegalArgumentException unsupported) {
             // Another StAX implementation: CDATA will be read as text.
         }
-        myInput = new BufferedInputStream(new FileInputStream(filename));
+        // DataSplit.sh writes gzip-compressed chunks (<prefix>N.xml.gz).
+        InputStream lFile = new FileInputStream(filename);
+        if(filename.endsWith(".gz")) {
+            try {
+                lFile = new GZIPInputStream(lFile, 65536);
+            } catch (IOException ioe) {
+                lFile.close();
+                throw ioe;
+            }
+        }
+        myInput = new BufferedInputStream(lFile, 65536);
         try {
             myReader = lFactory.createXMLStreamReader(myInput);
         } catch (XMLStreamException xse) {

@@ -188,6 +188,19 @@ done
 check "every record lands in exactly one file" "5" "${records}"
 check "split files are well-formed XML (bare & and < are escaped)" "yes" "${all_well_formed}"
 check "R&D is escaped as R&amp;D" "1" "$(grep -c 'Smith R&amp;D Labs' "${split_dir}"/S*.xml | awk -F: '{s+=$2} END {print s}')"
+# With compress set, each chunk goes through that command as <prefix>N.xml.gz;
+# a quote in the path must survive the shell.
+gz_dir="${work}/split test's gz"
+mkdir -p "${gz_dir}"
+awk -v filePrefix="${gz_dir}/S" -v compress="gzip -1" -v openingTag="<BioSampleSet>" -v closingTag="</BioSampleSet>" \
+    -v beginTag1="<BioSample>" -v beginTag2="<BioSample " -v endTag="</BioSample>" -v maxRecords="2" \
+    -f "${work}/scripts/split_xml.awk" "${fixtures}/initial/biosample_set.xml"
+same_gz=yes
+for i in 0 1 2; do
+  gzip -dc "${gz_dir}/S${i}.xml.gz" | cmp -s - "${split_dir}/S${i}.xml" || same_gz="no (S${i})"
+done
+check "compressed chunks hold the same XML as plain ones" "3 0 yes" \
+  "$(find "${gz_dir}" -name 'S[0-9]*.xml.gz' | wc -l | tr -d ' ') $(find "${gz_dir}" -name 'S[0-9]*.xml' | wc -l | tr -d ' ') ${same_gz}"
 
 # ---------------------------------------------------------------------------
 section "Full pipeline (DataUpload.sh with NCBI downloads stubbed)"
@@ -204,8 +217,10 @@ check "the BioSample download stays compressed" "yes no" \
   "$([ -f "${work}/biosample/biosample_set.xml.gz" ] && echo yes || echo no) $([ -f "${work}/biosample/biosample_set.xml" ] && echo yes || echo no)"
 check "no partial downloads are left behind" "0" \
   "$(find "${work}/biosample" "${work}/bioproject" -name '*.part' | wc -l | tr -d ' ')"
-check "DataSplit.sh splits the compressed download" "5" \
-  "$(cat "${work}"/biosample/FtpBioSample[0-9]*.xml | grep -c '<BioSample ')"
+check "DataSplit.sh splits the compressed download into compressed chunks" "5" \
+  "$(gzip -dc "${work}"/biosample/FtpBioSample[0-9]*.xml.gz | grep -c '<BioSample ')"
+check "DataSplit.sh leaves no plain chunks by default" "0" \
+  "$(find "${work}/biosample" "${work}/bioproject" -name 'Ftp*[0-9].xml' | wc -l | tr -d ' ')"
 check "DataMapping.sh extracts the BioProject ids" "2001 2002 " "$(tr '\n' ' ' < "${work}/idmap/PRJNA_parsedID.out")"
 check "DataMapping.sh passes on the elink pairs for the loader to filter" "1" \
   "$(grep -c 'BioSample9999' "${work}/idmap/FilteredMappedIDs.out")"
