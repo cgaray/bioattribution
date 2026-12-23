@@ -50,7 +50,7 @@ way the scripts are run that needs action from an existing installation.
   most disks. `BIOATT_SPLIT_GZIP=0` writes plain `.xml` files as before.
 - The README lists the disk space a full load needs, measured on the
   December 2026 NCBI data: about 10 GB of downloads, 8 GB of split files and
-  an estimated 75 GB of database.
+  an estimated 95 GB of database.
 
 ### Fixed
 - One elink batch failing four times in a row (HTTP 429 at busy times) failed
