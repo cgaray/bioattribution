@@ -14,7 +14,7 @@
 #
 # The bundle holds the committed files of HEAD that an installation uses:
 # scripts/, JAVA/ (sources and the bundled jars), the LabKey module in
-# datatools/, the README, CHANGELOG, license and the original MITRE
+# datatools/, the Nextflow pipeline (main.nf, nextflow.config, Dockerfile), the README, CHANGELOG, license and the original MITRE
 # documentation. Tests, CI files and this directory are left out. It adds
 #   VERSION                                    the version number
 #   JAVA/bioattribution-parser-<version>.jar   the parser, compiled for Java 8
@@ -54,7 +54,7 @@ mkdir -p "$stage"
 
 # Ship only the two libraries on the classpath. Git fails on missing paths.
 git archive HEAD -- scripts datatools 'JAVA/*.java' "JAVA/${jdbc_jar:?missing JDBC jar}" "JAVA/${xom_jar:?missing XOM jar}" \
-  README.md CHANGELOG.md LICENSE-PRSreleased.txt '*.pdf' '*.docx' | tar -x -C "$stage"
+  main.nf nextflow.config Dockerfile README.md CHANGELOG.md LICENSE-PRSreleased.txt '*.pdf' '*.docx' | tar -x -C "$stage"
 notes="$(release/release_notes.sh "$version" "$stage/CHANGELOG.md")"
 printf '%s\n' "$version" > "${stage}/VERSION"
 
