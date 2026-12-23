@@ -4,9 +4,10 @@ set -eux -o pipefail
 . "$(dirname "$0")/load_config.sh"
 
 count_files() {
-  # Counts <prefix>N.xml files only (not the .long overflow file written by split_xml.awk).
+  # Counts <prefix>N.xml and <prefix>N.xml.gz files only (not the .long
+  # overflow file written by split_xml.awk).
   # -L counts links to split files too, as main.nf (Nextflow) stages them.
-  find -L "$1" -maxdepth 1 -type f -name "$2[0-9]*.xml" | wc -l
+  find -L "$1" -maxdepth 1 -type f \( -name "$2[0-9]*.xml" -o -name "$2[0-9]*.xml.gz" \) | wc -l
 }
 
 # Updating BioProject and BioSample records in the Database.

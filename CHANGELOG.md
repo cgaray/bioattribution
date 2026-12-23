@@ -43,6 +43,20 @@ way the scripts are run that needs action from an existing installation.
 - `DataUpload.sh` maps BioProjects to BioSamples while the BioSample file is
   downloaded and split. `DataDownload.sh` and `DataSplit.sh` take an optional
   `bioproject` or `biosample` argument to do one file.
+- `DataSplit.sh` writes the split files gzip-compressed
+  (`FtpBioSample<N>.xml.gz`, `FtpBioProject<N>.xml.gz`) and the parser reads
+  them directly. The full BioSample set (62.3 million samples in December
+  2026) takes about 7 GB this way instead of 172 GB, which no longer fit on
+  most disks. `BIOATT_SPLIT_GZIP=0` writes plain `.xml` files as before.
+- The README lists the disk space a full load needs, measured on the
+  December 2026 NCBI data: about 10 GB of downloads, 8 GB of split files and
+  an estimated 95 GB of database.
+
+### Fixed
+- One elink batch failing four times in a row (HTTP 429 at busy times) failed
+  the whole hour-long mapping, and with it the update. Such a batch is now
+  tried again on its own with longer waits (honouring `Retry-After`) while
+  the rest go on, and the mapping fails only if that also fails.
 
 ## [2.0.0] - 2026-12-12
 

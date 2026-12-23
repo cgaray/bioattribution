@@ -1,7 +1,34 @@
+# Optional: -v compress="gzip -1" (or another command that reads stdin and
+# writes stdout) writes each chunk through that command as <prefix>N.xml.gz.
+# Without it the chunks are plain <prefix>N.xml files.
+function chunkOpen() {
+  chunkFile = filePrefix count ".xml";
+  if(compress != "") {
+    chunkFile = chunkFile ".gz";
+    quoted = chunkFile;
+    gsub(/'/, "'\\''", quoted);
+    chunkOut = compress " > '" quoted "'";
+    print openingTag | chunkOut;
+  } else {
+    chunkOut = chunkFile;
+    print openingTag > chunkOut;
+  }
+}
+function chunkPrint(text) {
+  if(compress != "") {
+    print text | chunkOut;
+  } else {
+    print text >> chunkOut;
+  }
+}
+function chunkClose() {
+  chunkPrint(closingTag);
+  close(chunkOut);
+}
 BEGIN {
   count=0;
 
-  print openingTag > (filePrefix count".xml");
+  chunkOpen();
   line=0;
   currentLength=0;
   foundClosed=0;
@@ -42,14 +69,13 @@ BEGIN {
       # reopening it for every line made mawk (Debian/Ubuntu's default awk)
       # leak memory: about 10 GB for a 12 GB BioSample download.
       for(i=0;i<line;i++) {
-        print savedLines[i] >> (filePrefix count".xml");
+        chunkPrint(savedLines[i]);
       }
       linecount++;
       if(linecount>=maxRecords) {
-        print closingTag >> (filePrefix count".xml");
-        close((filePrefix count ".xml"))
+        chunkClose();
         count++;
-        print openingTag > (filePrefix count".xml");
+        chunkOpen();
         linecount=0;
       }
     }
@@ -60,6 +86,5 @@ BEGIN {
   
 }
 END {
-  print closingTag >> (filePrefix count ".xml");
-  close((filePrefix count ".xml"))
+  chunkClose();
 }

@@ -66,6 +66,11 @@ class RateLimiter(object):
 
 
 RATE_LIMITER = RateLimiter(REQUEST_INTERVAL)
+# A batch that still fails after MAX_ATTEMPTS (usually HTTP 429 at busy times)
+# is tried again on a slow pass, one batch at a time, with longer waits, while
+# the other batches go on.  Without it, one unlucky batch out of 5,000 failed
+# the whole hour-long mapping.
+SLOW_RETRY_LOCK = threading.Lock()
 
 
 def batch(iterable, n=1):
@@ -81,7 +86,18 @@ def strip_quotes(path):
     return path
 
 
-def fetch_links(id_batch):
+def retry_delay(attempt, response=None, slow=False):
+    """Seconds to wait before the next attempt: NCBI's Retry-After when it
+    sends one, otherwise 2, 4, 8 s (or 30, 60, 90 s on the slow pass)."""
+    if response is not None:
+        try:
+            return min(float(response.headers.get("Retry-After", "")), 300.0)
+        except ValueError:
+            pass
+    return 30.0 * attempt if slow else 2.0 ** attempt
+
+
+def fetch_links(id_batch, slow=False):
     """Return the elink XML for one batch of BioProject IDs, retrying on failure."""
     params = [("dbfrom", "bioproject"), ("db", "biosample"), ("tool", "bioattribution")]
     if API_KEY:
@@ -91,6 +107,7 @@ def fetch_links(id_batch):
     params.extend(("id", index) for index in id_batch)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         RATE_LIMITER.wait()
+        response = None
         try:
             response = requests.post(ELINK_URL, data=params, timeout=120)
             if response.status_code == 200:
@@ -98,9 +115,10 @@ def fetch_links(id_batch):
             reason = "HTTP %d" % response.status_code
         except requests.RequestException as error:
             reason = str(error)
-        print("elink attempt %d of %d failed: %s" % (attempt, MAX_ATTEMPTS, reason),
-              file=sys.stderr)
-        time.sleep(2 ** attempt)
+        print("elink %sattempt %d of %d failed: %s" %
+              ("slow " if slow else "", attempt, MAX_ATTEMPTS, reason), file=sys.stderr)
+        if attempt < MAX_ATTEMPTS:
+            time.sleep(retry_delay(attempt, response, slow))
     return None
 
 
@@ -137,6 +155,11 @@ def parse_links(text):
 def map_batch(id_batch):
     """Fetch and parse one batch.  Returns (id_batch, pairs or None, reason)."""
     text = fetch_links(id_batch)
+    if text is None:
+        with SLOW_RETRY_LOCK:
+            print("Trying BioProject batch starting at %s again, slowly" % id_batch[0],
+                  file=sys.stderr)
+            text = fetch_links(id_batch, slow=True)
     if text is None:
         return id_batch, None, "Giving up on BioProject batch starting at "
     pairs = parse_links(text)
