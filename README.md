@@ -98,6 +98,47 @@ Note: DataMapping.sh asks NCBI E-utilities (elink) which BioSamples belong to ea
 - `NCBI_EMAIL`: a contact address NCBI can use if the job causes a problem.
 - `BIOATT_ELINK_WORKERS`: how many requests are in flight at once (default 40, or 120 with `NCBI_API_KEY`). Above about 60 without a key NCBI starts answering some requests with HTTP 429; they are retried, but no faster. NCBI asks that large jobs run on weekends or between 9 pm and 5 am US Eastern time on weekdays.
 
+Running with Nextflow
+---------------------
+`main.nf` runs the same update with [Nextflow](https://www.nextflow.io) (24.10 or newer, which needs Java 17 or newer) instead of `DataUpload.sh`. It runs the same scripts, one stage per task:
+
+    DOWNLOAD_BIOPROJECT -> SPLIT_BIOPROJECT
+                        -> MAP_BIOPROJECT_BIOSAMPLE (elink)
+    DOWNLOAD_BIOSAMPLE  -> SPLIT_BIOSAMPLE
+    BUILD_PARSER
+    all of the above    -> LOAD_DATABASE
+
+What it adds over `DataUpload.sh`:
+
+- **Resume after a failure.** Run the same command again with `-resume` and only the stages that failed or whose inputs changed run again. If the load fails (a lost connection, a wrong password), a resumed run loads again from the split files and mapping it already has, without downloading 10 GB or spending an hour on elink. A stage also runs again when a script it uses changes.
+- **Containers and clusters.** `-profile docker` or `-profile apptainer` runs every stage in an image with the tools it needs, and `-profile slurm` submits each stage as a cluster job. Nextflow's other executors (AWS Batch, Google Batch, Kubernetes and more) work the same way through your own config file.
+- **A record of each run.** Nextflow keeps each stage's output, log and timing; add `-with-report` or `-with-trace` for a summary.
+
+`install.py` is not needed. Nextflow gives each task its own copy of the scripts and writes their settings for it. Run it from any directory (it keeps its working files in `work/` there):
+
+    export PGPASSWORD=...           # the database password, never a parameter
+    export NCBI_API_KEY=...         # optional, as for DataMapping.sh
+    nextflow run /path/to/bioattribution --db_host dbserver --db_name bioatt --db_user bioatt
+
+Parameters (all optional except `--db_name` and `--db_user`):
+
+- `--db_host` (default `localhost`), `--db_port` (default `5432`), `--db_name`, `--db_user`: the database to load, which needs the same rights as for `DataUpdate.sh`. The password comes from `PGPASSWORD` and is deleted from the task directory when the load ends.
+- `--snapshot`: a label for the NCBI downloads, by default today's date (UTC). With `-resume`, the files are downloaded again only when it changes, so a resumed run on the same day uses the files it has, and a run on a later day fetches new ones. Pass a fixed label to keep using one download.
+- `--bioproject_xml`, `--biosample_xml`: use files already on disk instead of downloading them. `--biosample_xml` can be `biosample_set.xml.gz` or uncompressed.
+- `--mapping`: use an existing BioProject to BioSample mapping (`FilteredMappedIDs.out` from an earlier run) instead of asking elink.
+- `--outdir` (default `results`): where the mapping (`FilteredMappedIDs.out`) and the parser's log (`load.log`) are copied.
+
+The environment variables `NCBI_API_KEY`, `NCBI_EMAIL`, `BIOATT_ELINK_WORKERS` and `BIOATT_PARSER_THREADS` work as described above; the load uses as many parser threads as the task has CPUs (8 by default) unless `BIOATT_PARSER_THREADS` is set.
+
+Profiles (combine them with commas, for example `-profile slurm,apptainer`):
+
+- `test`: loads the small files in `tests/fixtures/initial` instead of NCBI data. Only `--db_name` and `--db_user` are needed. It replaces every table in that database.
+- `docker`: runs each stage in the `bioattribution` image. Build it once with `docker build -t bioattribution .` from this directory. The image holds only tools, so it does not need rebuilding when the scripts change. If the database runs on the same machine, add `docker.runOptions = '--network host'` in a config file passed with `-c`, so the tasks can reach it at `localhost`.
+- `apptainer`: runs each stage in `bioattribution.sif` in this directory, built from the Docker image with `apptainer build bioattribution.sif docker-daemon://bioattribution:latest`.
+- `slurm`: submits the split, build and load stages to Slurm. The downloads and the mapping run on the machine running Nextflow, because cluster nodes often have no internet access. Set your account or partition with `process.clusterOptions` in a config file passed with `-c`.
+
+The split files are not parallelised across tasks: the load has to be one transaction so that a failed update leaves the database as it was, and the parser already reads the split files on several threads. The download and mapping of BioProjects run alongside the BioSample download and split, as in `DataUpload.sh`.
+
 Tests
 -----
 `tests/run_tests.sh` builds the parser and runs the real pipeline scripts against small synthetic BioSample and BioProject files in `tests/fixtures/`, then checks what ended up in PostgreSQL. NCBI is never contacted: `tests/stubs/` stands in for `wget` and for the E-utilities call in `DataMapping.sh`. It checks that records with quotes, backslashes, `&`, `<` and empty elements load correctly, that a record whose SQL fails is skipped on its own, that mappings to unknown projects or samples are skipped, and that a failed update (bad XML, no projects, no files, a missing mapping file, a view on a live table) leaves the existing data untouched.
@@ -107,7 +148,9 @@ The tests drop every table in the database they use, so they only run against a 
     createdb bioatt_test
     BIOATT_TEST_DATABASE=bioatt_test PGHOST=localhost PGUSER=you PGPASSWORD=... tests/run_tests.sh
 
-CI checks pull requests and pushes to master. It tests the standalone application on Temurin 25 and PostgreSQL 18, with a second Java 8 compatibility check. These tests do not start LabKey Server. See [LabKey’s supported versions](https://www.labkey.org/wiki/home/Documentation/page.view?name=supported) for server requirements.
+`tests/run_nextflow_tests.sh` loads the same test files with `DataUpload.sh` and with `main.nf` and checks that the database comes out the same. It also checks that `-resume` reruns only what changed, that a failed load leaves the database as it was and can be resumed, and that no password is left behind. It takes the same settings as `tests/run_tests.sh`, plus `NEXTFLOW` for the path to Nextflow if it is not on the `PATH`.
+
+CI checks pull requests and pushes to master. It tests the standalone application on Temurin 25 and PostgreSQL 18, with a second Java 8 compatibility check, and runs `tests/run_nextflow_tests.sh` and the `docker` profile on Nextflow 24.10 and 26.10. These tests do not start LabKey Server. See [LabKey’s supported versions](https://www.labkey.org/wiki/home/Documentation/page.view?name=supported) for server requirements.
 
 Connecting LabKey to Postgres
 -----------------------------

@@ -8,6 +8,15 @@ way the scripts are run that needs action from an existing installation.
 
 ## [Unreleased]
 
+### Added
+- `main.nf`: a [Nextflow](https://www.nextflow.io) pipeline that runs the same
+  scripts as `DataUpload.sh`, one stage per task. `-resume` picks up after a
+  failure without downloading or mapping again, and reruns a stage when a
+  script it uses changes. Profiles for Docker, Apptainer and Slurm, a
+  `Dockerfile` with the tools every stage needs, and a `test` profile that
+  loads the test fixtures. `DataUpload.sh` still works as before. See
+  "Running with Nextflow" in the README.
+
 ### Changed
 - Release builds check the version tag against the tested commit. The 2016
   source release remains notes-only.

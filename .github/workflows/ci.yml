@@ -92,6 +92,64 @@ jobs:
           BIOATT_TEST_DATABASE: bioatt_test
         run: tests/run_tests.sh
 
+  nextflow:
+    name: Nextflow pipeline (Nextflow ${{ matrix.nextflow }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version nextflow.config accepts, and a current one.
+        nextflow: ['24.10.5', '26.10.9']
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Nextflow ${{ matrix.nextflow }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/nextflow"
+          curl -fsSL -o "$RUNNER_TEMP/nextflow/nextflow" \
+            "https://github.com/nextflow-io/nextflow/releases/download/v${{ matrix.nextflow }}/nextflow-${{ matrix.nextflow }}-dist"
+          chmod +x "$RUNNER_TEMP/nextflow/nextflow"
+          echo "NEXTFLOW=$RUNNER_TEMP/nextflow/nextflow" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/nextflow/nextflow" -version
+
+      - name: Lint main.nf
+        if: matrix.nextflow != '24.10.5'
+        run: $NEXTFLOW lint main.nf nextflow.config
+
+      - name: Start PostgreSQL 18 and create an unprivileged test database
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -h /var/run/postgresql -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE bioatt LOGIN PASSWORD 'bioatt'" \
+            -c "CREATE DATABASE bioatt_test OWNER bioatt"
+
+      - name: Run tests/run_nextflow_tests.sh
+        env:
+          PGUSER: bioatt
+          PGPASSWORD: bioatt
+          BIOATT_TEST_DATABASE: bioatt_test
+        run: tests/run_nextflow_tests.sh
+
+      - name: Build the Docker image
+        run: docker build -t bioattribution .
+
+      - name: Run -profile test,docker
+        env:
+          PGPASSWORD: bioatt
+        run: |
+          echo "docker.runOptions = '--network host'" > "$RUNNER_TEMP/host.config"
+          $NEXTFLOW run main.nf -profile test,docker -c "$RUNNER_TEMP/host.config" \
+            --db_name bioatt_test --db_user bioatt
+          grep -q '^Replaced the live tables' results-test/load.log
+
   package:
     name: Build the release files
     runs-on: ubuntu-latest

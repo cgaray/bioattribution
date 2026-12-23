@@ -3,7 +3,7 @@ set -eux -o pipefail
 cd "$(dirname "$0")"
 # Runs the whole update.  Each step is also a script of its own, with the
 # files it reads and writes listed at its top, so a workflow manager can run
-# them separately:
+# them separately (main.nf does this with Nextflow):
 #
 #   DataDownload.sh bioproject -> DataSplit.sh bioproject
 #                              -> DataMapping.sh            (elink, needs only bioproject.xml)

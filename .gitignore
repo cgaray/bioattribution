@@ -8,3 +8,10 @@ JAVA/biosampleparser/
 __pycache__/
 *.pyc
 dist/
+# Nextflow
+.nextflow/
+.nextflow.log*
+work/
+results/
+results-test/
+*.sif
